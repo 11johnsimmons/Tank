@@ -25,3 +25,9 @@ During active play, clients target 180 ms between polls: P players generate appr
 - Live load test on owner-approved budget; no cross-room information leakage or persistent failures.
 - Promote tested release; retain previous deployment for rollback.
 - Keep all credentials out of source code and browser JS.
+
+## December 2026 transport revision
+
+Vercel now documents native WebSocket support on Fluid compute (https://vercel.com/docs/functions/websockets). The next transport should use a continuously ticking authoritative room owner with direct WebSocket input and recipient-filtered snapshots at 20–30 Hz, rather than loading, simulating and CAS-writing the entire room for every player poll. Redis should coordinate room ownership, cross-instance messages and periodic recovery snapshots, not sit in the per-frame critical path. Instance affinity is not guaranteed; reconnect and owner lease/fencing tests are required before production rollout. Check current Hobby compute, memory, transfer and Redis quotas before enabling this architecture. No new paid infrastructure is authorized.
+
+The v46.1 hotfix removes network round-trip dependence for cursor drawing and provides a bounded cosmetic movement preview. It does not implement WebSocket transport and cannot eliminate authoritative network lag.

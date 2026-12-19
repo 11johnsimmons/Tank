@@ -33,5 +33,18 @@
   }
   read(now){if(!this.to)return null;return this.duration?blend(this.from,this.to,clamp((now-this.at)/this.duration,0,1)):this.to;}
  }
- return {Buffer,blend};
+ // Predict a small, bounded cosmetic displacement from current controls. Physics/visibility never use it.
+ function localTank(own,view,input,seconds,canMove){
+  if(!own||own.state!=='active')return own;
+  if(own.station||own.towing||own.repairing||own.stunUntil>view.t)return {...own,aim:Number.isFinite(input.aim)?input.aim:own.aim};
+  let x=Number(input.x)||0,y=Number(input.y)||0,mag=Math.max(1,Math.hypot(x,y)),d=3*clamp(seconds,0,.12);
+  const out={...own,aim:Number.isFinite(input.aim)?input.aim:own.aim};
+  if(Math.hypot(x,y)>.04){
+   const dx=x*d/mag,dy=y*d/mag;
+   if(canMove(own.x+dx,own.y+dy)) {out.x+=dx;out.y+=dy;}
+   if(Number.isFinite(own.body))out.body=angle(own.body,Math.atan2(y,x),clamp(seconds*12,0,1));
+  }
+  return out;
+ }
+ return {Buffer,blend,localTank};
 });

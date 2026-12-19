@@ -59,11 +59,11 @@ function createService(options={}){
       case 'input': if(run?.phase==='playing'&&!r.paused){p.input=cleanInput(m.input);p.inputAt=now;}break;
       case 'ready': if(!run||run.phase==='intermission'){const ready=run?.ready||r.ready;ready[p.id]=m.value===true;if(run){run.countdown=10;sendState(r)}else broadcastLobby(r)}break;
       case 'start': if(!host)deny();if(run)break;if(!allReady(r))throw Error('Everyone must be ready before starting.');r.run=S.start(campaign,memberPlayers(r),r.cfg,null);r.run.ready={};S.launch(r.run);sendState(r);break;
-      case 'skip': if(!host)deny();if(run?.phase==='intermission'&&allReady(r)){run.checkpointReminder=false;run.intelReminder=false;S.launch(run);sendState(r)}break;
+      case 'skip': if(!host)deny();if(!r.paused&&run?.phase==='intermission'&&allReady(r)){run.checkpointReminder=false;run.intelReminder=false;S.launch(run);sendState(r)}break;
       case 'checkpoint': if(!host)deny();if(run?.phase==='intermission'&&S.setCheckpoint(run))sendState(r);break;
-      case 'skipBonus': if(!host)deny();if(run&&S.skipBonus(run)){run.ready={};for(const q of members(r))if(!q.connection?.response)run.ready[q.id]=true;sendState(r)}break;
+      case 'skipBonus': if(!host)deny();if(!r.paused&&run&&S.skipBonus(run)){run.ready={};for(const q of members(r))if(!q.connection?.response)run.ready[q.id]=true;sendState(r)}break;
       case 'chat': {let text=str(m.text,240);if(!text)break;let chat={type:'chat',name:p.profile.name,text};r.chat.push(chat);if(r.chat.length>30)r.chat.shift();sendAll(r,chat);break;}
-      case 'ping': if(run?.phase==='playing'){const t=run.game.tanks.find(t=>t.id===p.id);if(t){const v=E.view(run.game,p.id),msg={type:'ping',name:p.profile.name,x:clamp(m.x,0,v.w,0),y:clamp(m.y,0,v.h,0)};for(const q of members(r)){let qt=run.game.tanks.find(t=>t.id===q.id);if(q.id!==p.id&&qt?.team===t.team&&Math.floor(qt.x/run.game.floorStride)===Math.floor(t.x/run.game.floorStride))emit(q.connection,msg)}}}break;
+      case 'ping': if(!r.paused&&run?.phase==='playing'){const t=run.game.tanks.find(t=>t.id===p.id);if(t){const v=E.view(run.game,p.id),msg={type:'ping',name:p.profile.name,x:clamp(m.x,0,v.w,0),y:clamp(m.y,0,v.h,0)};for(const q of members(r)){let qt=run.game.tanks.find(t=>t.id===q.id);if(q.id!==p.id&&qt?.team===t.team&&Math.floor(qt.x/run.game.floorStride)===Math.floor(t.x/run.game.floorStride))emit(q.connection,msg)}}}break;
       default: throw Error('Unsupported command in this beta.');
     }
   }

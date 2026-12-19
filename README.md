@@ -1,6 +1,10 @@
-# My Tank — v46 online beta
+# My Tank — v46.1 online beta
 
 The existing tabletop tank game, not a remake. The browser UI, campaign/classic maps, AI and session rules are retained from the v45.1 build (based on v44.2). The browser and Node server now share the canonical engine and map source files. Original music tracks are individual binary assets; the build checks their SHA-256 hashes.
+
+## Update 46.1
+
+Local pointer crosshair and instant cosmetic turret aiming; server computes precise aim from the clicked point. Short clicks are queued once rather than lost between input samples. Bounded local motion preview; no client-side collision, damage or visibility authority. Global pause also covers intermission and freezes the board and gameplay controls. HTTP polling is still the transport; a fixed-tick WebSocket worker is the next architecture milestone.
 
 ## Update 46
 
