@@ -6,6 +6,8 @@ const store=process.env.UPSTASH_REDIS_REST_URL||process.env.KV_REST_API_URL?crea
 const handler=createHandler(()=>store);
 const publicRoot=path.resolve(__dirname,'../public');
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.png':'image/png','.mp3':'audio/mpeg','.webmanifest':'application/manifest+json'};
+const {WebSocketServer}=require('ws'),{createHub}=require('../lib/realtime'),{memoryBus,redisBus}=require('../lib/realtime-bus');
+const hub=createHub(process.env.REDIS_URL||process.env.KV_URL?redisBus():memoryBus());
 const server=http.createServer(async(req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
  if(pathname==='/api/room'){
@@ -23,5 +25,8 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');
  fs.createReadStream(file).pipe(res);
 });
+const wss=new WebSocketServer({noServer:true,maxPayload:32000,perMessageDeflate:false});
+server.on('upgrade',(req,socket,head)=>{if(new URL(req.url,'http://localhost').pathname!=='/api/ws'){socket.destroy();return}wss.handleUpgrade(req,socket,head,ws=>hub.attach(ws,req.socket.remoteAddress))});
+server.on('close',()=>{wss.close();void hub.close()});
 if(require.main===module)server.listen(Number(process.env.PORT||3000),'127.0.0.1',()=>console.log('My Tank dev server at http://localhost:' + server.address().port));
 module.exports=server;

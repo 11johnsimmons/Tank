@@ -5,7 +5,7 @@ function createHandler(storeFactory=createRedisStore){return async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  try{
    const store=storeFactory();
-   if(req.method==='GET'){const ok=await store.health();return res.status(ok?200:503).json({ok,version:'0.46.1-vercel-beta'})}
+   if(req.method==='GET'){const ok=await store.health();return res.status(ok?200:503).json({ok,version:'0.47.0-vercel-beta'})}
    if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
    if(!String(req.headers['content-type']).startsWith('application/json'))return res.status(415).json({error:'JSON required'});
    let body;try{body=typeof req.body==='string'?JSON.parse(req.body):req.body}catch{return res.status(400).json({error:'Invalid JSON.'})}

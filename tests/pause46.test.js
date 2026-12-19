@@ -31,7 +31,7 @@ test('host pauses entire authoritative match; guest cannot pause or resume; coun
 });
 test('motion interpolates visible entities only and snaps on bounce, state change, floor switch and freeze',()=>{
  const v=(t,x,extra={})=>({round:1,name:'Test',floor:0,observer:'a',t,tanks:[{id:'a',x,y:0,state:'active',aim:0}],shots:[{id:2,x,y:0,bounces:1,dx:1,dy:0,age:t}],...extra});
- const a=v(1,0),b=v(1.18,.6),m=new Motion();m.push(a,1000);m.push(b,1180);assert.ok(Math.abs(m.read(1270).tanks[0].x-.3)<1e-6);
+ const a=v(1,0),b=v(1.18,.6),m=new Motion();m.push(a,1000);m.push(b,1180);assert.ok(Math.abs(m.read(1180).tanks[0].x-.35)<1e-6);assert.equal(m.read(1270).tanks[0].x,.6);
  const c=v(1.36,1.2,{shots:[{id:2,x:.9,y:1,bounces:0,dx:-1,dy:0,age:1.36}],tanks:[]});const blended=blend(b,c,.5);assert.equal(blended.tanks.length,0);assert.equal(blended.shots[0].x,.9);
  m.push(c,1360,true);assert.deepEqual(m.read(1361),c);m.push(v(1.5,20,{floor:1}),1500);assert.equal(m.read(1501).tanks[0].x,20);
  assert.equal(blend(a,{...b,tanks:[{...b.tanks[0],state:'disabled'}]},.5).tanks[0].x,.6);

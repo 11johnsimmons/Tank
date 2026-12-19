@@ -1,6 +1,6 @@
 # Multiplayer capacity and release plan
 
-## Current beta
+## Legacy HTTP beta (through v46.1)
 
 Vercel serves static files and short authoritative HTTP functions. Redis room records are keyed by game/environment/room, compressed and updated with revision-checked Lua CAS; concurrent requests may retry. A lobby expires after 30 minutes of inactivity. Random join codes and private reconnect tokens are used; the server validates host-only actions, input bounds, and room membership.
 
@@ -26,8 +26,18 @@ During active play, clients target 180 ms between polls: P players generate appr
 - Promote tested release; retain previous deployment for rollback.
 - Keep all credentials out of source code and browser JS.
 
-## December 2026 transport revision
+## December 2026 transport revision (historical)
 
 Vercel now documents native WebSocket support on Fluid compute (https://vercel.com/docs/functions/websockets). The next transport should use a continuously ticking authoritative room owner with direct WebSocket input and recipient-filtered snapshots at 20–30 Hz, rather than loading, simulating and CAS-writing the entire room for every player poll. Redis should coordinate room ownership, cross-instance messages and periodic recovery snapshots, not sit in the per-frame critical path. Instance affinity is not guaranteed; reconnect and owner lease/fencing tests are required before production rollout. Check current Hobby compute, memory, transfer and Redis quotas before enabling this architecture. No new paid infrastructure is authorized.
 
 The v46.1 hotfix removes network round-trip dependence for cursor drawing and provides a bounded cosmetic movement preview. It does not implement WebSocket transport and cannot eliminate authoritative network lag.
+
+
+## Version 47: actual WebSocket runtime
+
+- Each owner holds a six-second fenced lease, renewed with a compressed recovery snapshot approximately every 1.5 seconds. Only the active owner ticks the game; browser inputs never trigger an independent simulation.
+- 60 Hz simulation, up to 20 Hz state delivery during play, less frequent lobby/intermission deliveries. Deltas omit unchanged view fields, and a full snapshot is sent at least every 20 playing snapshots. Sequence gaps request a full baseline.
+- If players land on one function instance, no per-frame Redis operation is required. If they land on separate instances, inputs and recipient-filtered state are routed via Redis pub/sub. The existing Redis free-tier command and bandwidth budgets still matter: a remote peer can consume tens of commands per second during active play. That may exhaust the free budget in a few hours of cross-instance gameplay; monitor it before inviting many players. No paid upgrade or hosted capacity guarantee is included.
+- Reconnects use the existing player token. A lost owner is replaced only after the lease expires; the successor loads the latest saved room state. A crash can lose changes since that snapshot. The 300-second function duration is handled by client reconnect.
+- The previous HTTP polling endpoint is retained for legacy compatibility tests; the game page uses WebSockets.
+- Local tests cover actual WebSocket handshake, two independently connected clients, cross-instance relay with a shared in-memory bus, authorization, pause, fencing and motion prediction. These verify correctness, not hosted latency or load capacity.

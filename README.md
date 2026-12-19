@@ -1,6 +1,12 @@
-# My Tank — v46.1 online beta
+# My Tank — v47 online beta
 
 The existing tabletop tank game, not a remake. The browser UI, campaign/classic maps, AI and session rules are retained from the v45.1 build (based on v44.2). The browser and Node server now share the canonical engine and map source files. Original music tracks are individual binary assets; the build checks their SHA-256 hashes.
+
+## Update 47
+
+Online gameplay now uses a persistent WebSocket at `/api/ws`. An authoritative room owner advances the existing shared engine at 60 fixed simulation steps/s independently of network requests. A room owner sends recipient-filtered state at up to 20 Hz (delta updates with periodic full baselines); the browser locally predicts movement and reconciles to server positions, while other tanks and missiles are interpolated from server snapshots. Only the host can pause/resume, including during intermission.
+
+Redis TCP coordinates instance routing, fenced leases and periodic recovery snapshots. Same-instance inputs and frames do not require a Redis round trip. Cross-instance messages use Redis pub/sub, and reconnects may recover from the latest saved snapshot (up to a few seconds of rollback after owner loss). The browser reconnects automatically after the Vercel function lifetime closes its socket. The former HTTP polling API is retained for legacy tests, not used by the v47 browser.
 
 ## Update 46.1
 
@@ -22,8 +28,8 @@ Host-only online pause with shared freeze and three-second resume countdown; hos
 
 1. Push this complete project root to the GitHub repository. Make `main` the production branch and use feature branches for previews.
 2. Import the GitHub repository on Vercel. Build command: `npm run build`; output directory: `public`; Node.js 22. Configuration is included.
-3. Attach Upstash for Redis using Vercel's [Marketplace integration](https://vercel.com/marketplace/upstash/upstash-kv). Select a free plan only if suitable; inspect quotas and approve any costs before upgrading. Inject the Redis REST URL and token through server-only environment variables.
-4. Redeploy with the new variables. Check `/api/room` for `{"ok":true}`. Verify the production URL in two separate browser profiles: host, join with code, Ready, Start, move, shoot, reconnect.
+3. Attach Upstash for Redis using Vercel's [Marketplace integration](https://vercel.com/marketplace/upstash/upstash-kv). Select a free plan only if suitable; inspect quotas and approve any costs before upgrading. Inject the Redis REST URL/token for legacy API health and the server-only `REDIS_URL` (or `KV_URL`) for WebSocket room coordination.
+4. Redeploy with the new variables. Check `/api/room` for `{"ok":true}` and open a real WebSocket to `/api/ws`. Verify the production URL in two separate browser profiles: host, join with code, Ready, Start, move, shoot, reconnect.
 5. Share the stable production URL and lobby code. Never share a Redis token or Vercel credential.
 
 The offline solo mode can operate in the browser without the multiplayer database after assets have loaded. The online API deliberately reports a setup error if Redis is missing. Preview keys are isolated from production; use a separate preview database if practical.
@@ -35,7 +41,8 @@ The offline solo mode can operate in the browser without the multiplayer databas
 | `lib/engine.js`, `lib/session.js` | Original shared game engine and campaign |
 | `lib/campaign.json`, `lib/classic.json` | Canonical levels |
 | `public/` | Browser UI, artwork, music and client transport |
-| `api/room.js`, `lib/rooms.js`, `lib/store.js` | Authoritative serverless room service with atomic Redis CAS and expiry |
+| `api/ws.js`, `lib/realtime.js`, `lib/realtime-bus.js` | Fixed-tick room owner, WebSocket transport, distributed Redis coordination |
+| `api/room.js`, `lib/rooms.js`, `lib/store.js` | Legacy HTTP room service and shared authoritative room rules |
 | `runtime/` | Original Node SSE server and transport, adapted to the shared source |
 | `starter/`, `scripts/new-game.js` | Independent future game starter |
 | `tests/` | Automated regression and multi-room checks |

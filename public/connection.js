@@ -1,37 +1,54 @@
-/* Browser-only transport for Vercel. The backend owns game state; one poll is in flight per client. */
+/* Persistent full-duplex connection. No request-per-input or client-driven physics. */
 window.TankConnection=class {
- constructor(){this.readyState=0;this.edgeTriggers=true;this.closed=false;this.pending=null;this.actions=[];this.sequence=0;this.cursor=0;this.phase='lobby';this.errors=0;this.latency=null;this.retryDelay=0;queueMicrotask(()=>{if(!this.closed){this.readyState=1;this.onopen?.()}})}
- emit(packet){if(!this.closed)this.onmessage?.({data:JSON.stringify(packet)})}
- async request(body){const response=await fetch('/api/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});let data;try{data=await response.json()}catch{data={error:'The multiplayer endpoint did not respond. Check the Vercel deployment.'}}if(!response.ok)throw Object.assign(Error(data.error||'Multiplayer request failed.'),{status:response.status});return data}
- async send(raw){
+ constructor(){this.readyState=0;this.closed=false;this.edgeTriggers=true;this.realtime=true;this.errors=0;this.latency=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;this.lastInputAt=0;this.retry=0;this.seq=0;this.open()}
+ open(){
   if(this.closed)return;
-  const m=JSON.parse(raw);
-  if(m.type==='create'||m.type==='join'){
-    try{
-      const result=await this.request({op:'connect',...m});if(this.closed){fetch('/api/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'disconnect',connection:result.connection}),keepalive:true}).catch(()=>{});return}
-      this.connection=result.connection;this.accept(result);this.poll();
-    }catch(e){this.emit({type:'error',message:e.message});}
-    return;
-  }
-  if(!this.connection)return;
-  if(m.type==='input'){this.pending=m.input;this.pendingAt=performance.now();}else if(this.actions.length<32)this.actions.push({id:++this.sequence,message:m});
-  if(!this.inFlight&&m.type!=='input'){clearTimeout(this.timer);this.timer=setTimeout(()=>this.poll(),Math.max(0,85-(performance.now()-(this.lastPollStart||0))))}
- }
- accept(result){this.phase=result.phase||this.phase;this.cursor=result.cursor??this.cursor;if(Number.isSafeInteger(result.ack))this.actions=this.actions.filter(a=>a.id>result.ack);for(const m of result.packets||[])this.emit(m)}
- async poll(){
-  if(this.closed||!this.connection||this.inFlight)return;
-  this.inFlight=true;let start=performance.now();this.lastPollStart=start;
-  try{
-   const result=await this.request({op:'poll',connection:this.connection,cursor:this.cursor,input:performance.now()-(this.pendingAt||0)<350?this.pending:{},actions:this.actions.slice(0,8)});
-   if(!this.closed){this.latency=this.latency==null?performance.now()-start:this.latency*.8+(performance.now()-start)*.2;this.accept(result);this.errors=0;this.retryDelay=0}
-  }catch(e){
-   if(!this.closed){
-    this.errors++;this.retryDelay=e.status===409||e.status===429?100+Math.random()*100:Math.min(3000,300*this.errors);if(e.status===401||e.status===404){this.readyState=3;this.emit({type:'error',message:e.message});this.onclose?.();return}
-    if(e.status!==409&&e.status!==429&&(this.errors===1||this.errors%5===0))this.emit({type:'error',message:e.message+' Reconnecting…'});
+  const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/ws');
+  this.socket=ws;this.readyState=0;
+  this.timeout=setTimeout(()=>ws.close(),8000);
+  ws.onopen=()=>{
+   clearTimeout(this.timeout);if(this.closed||this.socket!==ws)return;
+   this.readyState=1;this.seq=0;this.state=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;
+   if(this.join)this.raw(this.join);else this.onopen?.();
+   this.ping();clearInterval(this.timer);this.timer=setInterval(()=>{this.ping();this.flushActions()},1000);
+  };
+  ws.onmessage=e=>{
+   if(this.closed||this.socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
+   if(m.type==='pong47'){const sample=performance.now()-m.at;if(sample>=0&&sample<10000)this.latency=this.latency==null?sample:this.latency*.75+sample*.25;return}
+   if(m.type==='heartbeat47')return;
+   if(m.type==='ack'){this.actions=this.actions.filter(a=>a.id>m.id);this.flushActions();return}
+   if(m.type==='welcome'){const rejoining=!!this.join?.token;this.join={type:'join',code:m.code,token:m.token,profile:this.profile};this.retry=0;this.errors=0;if(rejoining)this.onreconnected?.();}
+   if(m.type==='state'){this.seq=m.seq;this.state=m.state;}
+   if(m.type==='delta'){
+    if(!this.state||m.base!==this.seq){if(!this.resyncAt||performance.now()-this.resyncAt>250){this.resyncAt=performance.now();this.raw({type:'resync'})}return;}
+    const {viewDelta,...fields}=m.patch;
+    this.state={...this.state,...fields};if(viewDelta)this.state.view={...this.state.view,...viewDelta};
+    this.seq=m.seq;m={type:'state',state:this.state};
    }
-  }finally{
-   this.inFlight=false;if(!this.closed&&this.readyState!==3){const interval=this.errors?this.retryDelay:this.actions.length?85:this.phase==='playing'?180:this.phase==='paused'?300:this.phase==='intermission'?350:950;this.timer=setTimeout(()=>this.poll(),Math.max(30,interval-(performance.now()-start)))}
-  }
+   this.onmessage?.({data:JSON.stringify(m)});
+  };
+  ws.onerror=()=>{};
+  ws.onclose=()=>{
+   if(this.closed||this.socket!==ws)return;clearTimeout(this.timeout);clearInterval(this.timer);this.readyState=0;this.errors++;
+   if(this.join&&this.retry<12){this.onreconnecting?.();this.reconnectTimer=setTimeout(()=>this.open(),Math.min(3000,350*2**Math.min(3,this.retry++)));}
+   else{this.readyState=3;this.onerror?.();this.onclose?.();}
+  };
  }
- close(){this.closed=true;this.readyState=3;clearTimeout(this.timer);if(this.connection)fetch('/api/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'disconnect',connection:this.connection}),keepalive:true}).catch(()=>{})}
+ raw(packet){if(this.socket?.readyState===WebSocket.OPEN&&this.socket.bufferedAmount<128*1024){this.socket.send(JSON.stringify(packet));return true}return false;}
+ ping(){this.raw({type:'ping47',at:performance.now()})}
+ send(raw){
+  if(this.closed)return;const m=JSON.parse(raw);
+  if(m.type==='create'||m.type==='join'){this.profile=m.profile;this.raw(m);return}
+  if(m.type==='input'){
+   const now=performance.now(),encoded=JSON.stringify(m.input);
+   // Do not queue stale samples. A stationary pointer/input only needs a keepalive.
+   if(encoded===this.lastInput&&now-this.lastInputAt<120)return;
+   const seq=this.inputSeq+1;
+   if(this.raw({type:'input',seq,input:m.input})){this.inputSeq=seq;this.lastInput=encoded;this.lastInputAt=now;}return;
+  }
+  if(this.actions.length>=32)return;
+  this.actions.push({type:'action',id:++this.actionId,message:m});this.flushActions();
+ }
+ flushActions(){const a=this.actions[0];if(!a)return;if(a.sent&&performance.now()-a.sent<400)return;if(this.raw({type:a.type,id:a.id,message:a.message}))a.sent=performance.now();}
+ close(){this.closed=true;this.readyState=3;clearTimeout(this.timeout);clearTimeout(this.reconnectTimer);clearInterval(this.timer);this.raw({type:'leave'});this.socket?.close();}
 };
