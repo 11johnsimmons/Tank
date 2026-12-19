@@ -1,6 +1,10 @@
-# My Tank — v45.2 online beta
+# My Tank — v46 online beta
 
 The existing tabletop tank game, not a remake. The browser UI, campaign/classic maps, AI and session rules are retained from the v45.1 build (based on v44.2). The browser and Node server now share the canonical engine and map source files. Original music tracks are individual binary assets; the build checks their SHA-256 hashes.
+
+## Update 46
+
+Host-only online pause with shared freeze and three-second resume countdown; host migration on departure or timeout. Rendering interpolates only present visible entities between authoritative snapshots, snaps on floor transitions and ricochets, and never predicts damage. Round-trip latency is shown in the HUD. Refreshing a tab retains its room reconnect token; a separate tab joins independently.
 
 ## Development
 

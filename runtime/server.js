@@ -5,6 +5,7 @@ const E=require('../lib/engine'),S=require('../lib/session'),campaign=require('.
 // Session's original classic map selector accepts window.CLASSIC40. Node supplies it once.
 global.window={CLASSIC40:classic};
 const {random,str,clamp,cleanProfile,cleanConfig,cleanInput}=require('../lib/validate');
+const P=require('../lib/online-pause');
 const ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function createService(options={}){
   const rooms=new Map(), connections=new Map(), clock=options.now||Date.now;
@@ -15,7 +16,7 @@ function createService(options={}){
   const sendAll=(r,m)=>members(r).forEach(p=>emit(p.connection,m));
   const lobbyPacket=r=>({type:'lobby',host:r.host,cfg:r.cfg,ready:r.run?.ready||r.ready,players:E.rosterFor(memberPlayers(r),r.cfg)});
   function broadcastLobby(r){sendAll(r,lobbyPacket(r))}
-  function stateFor(r,p){const v=S.state(r.run,p.id);v.players=v.players.map(q=>({...q,connected:q.ai?true:!!r.members.get(q.id)?.connection?.response}));return v}
+  function stateFor(r,p){const v={...S.state(r.run,p.id),...P.metadata(r,members(r))};v.players=v.players.map(q=>({...q,connected:q.ai?true:!!r.members.get(q.id)?.connection?.response}));return v}
   function sendState(r){if(!r.run)return;for(const p of members(r))emit(p.connection,{type:'state',state:stateFor(r,p)})}
   function allReady(r){const ready=r.run?.ready||r.ready;return members(r).every(p=>!ready[p.id]&&p.connection?.response&&!p.connection.response.destroyed)}
   function newCode(){let result;do{result=Array.from(crypto.randomBytes(6),n=>ALPHABET[n%ALPHABET.length]).join('')}while(rooms.has(result));return result}
@@ -53,7 +54,9 @@ function createService(options={}){
     c.budget=Math.min(100,c.budget+(now-c.budgetTime)*.06);c.budgetTime=now;if(c.budget<1)throw Error('Too many messages');c.budget--;
     const deny=()=>{throw Error('Only the host can perform that action.')};
     switch(m.type){
-      case 'input': if(run?.phase==='playing'){p.input=cleanInput(m.input);p.inputAt=now;}break;
+      case 'pause': if(!host)deny();if(P.pauseRoom(r,members(r),true))sendState(r);break;
+      case 'resume': if(!host)deny();if(P.pauseRoom(r,members(r),false))sendState(r);break;
+      case 'input': if(run?.phase==='playing'&&!r.paused){p.input=cleanInput(m.input);p.inputAt=now;}break;
       case 'ready': if(!run||run.phase==='intermission'){const ready=run?.ready||r.ready;ready[p.id]=m.value===true;if(run){run.countdown=10;sendState(r)}else broadcastLobby(r)}break;
       case 'start': if(!host)deny();if(run)break;if(!allReady(r))throw Error('Everyone must be ready before starting.');r.run=S.start(campaign,memberPlayers(r),r.cfg,null);r.run.ready={};S.launch(r.run);sendState(r);break;
       case 'skip': if(!host)deny();if(run?.phase==='intermission'&&allReady(r)){run.checkpointReminder=false;run.intelReminder=false;S.launch(run);sendState(r)}break;
@@ -68,6 +71,7 @@ function createService(options={}){
   function step(){
     const now=clock();
     for(const r of rooms.values()){
+      const changed=P.updateHost(r,members(r),p=>!!p.connection?.response&&!p.connection.response.destroyed);if(changed)broadcastLobby(r);
       if(!r.run)continue;
       const run=r.run;
       if(!members(r).some(p=>p.connection?.response))continue;
@@ -75,7 +79,8 @@ function createService(options={}){
         for(const p of members(r))if(!p.connection?.response)run.ready[p.id]=true;
       }
       const inputs=Object.fromEntries(members(r).map(p=>[p.id,now-p.inputAt<=300?p.input:{}]));
-      S.tick(run,inputs);
+      if(!r.paused)S.tick(run,inputs);
+      if(run.countdown<=0||run.phase!=='playing')r.resuming=false;
       // Set host and guests Not Ready for the bonus decision or after a battle. Normal rounds keep existing timed readiness.
       if(tickCount%3===0)sendState(r);
     }
