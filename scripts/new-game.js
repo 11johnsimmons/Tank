@@ -1,0 +1,14 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const name=process.argv[2],destination=process.argv[3];
+if(!name||!/^[a-z0-9][a-z0-9-]{1,60}$/.test(name)||!destination)throw Error('Usage: npm run new-game -- game-slug /new/project/path');
+const root=path.resolve(__dirname,'..'),dest=path.resolve(destination);
+if(fs.existsSync(dest))throw Error('Destination must not already exist');
+fs.cpSync(path.join(root,'starter'),dest,{recursive:true});
+const source=fs.readFileSync(path.join(root,'lib/store.js'),'utf8').replace("'mytank:45v1'","'"+name+":v1'").replace('Multiplayer setup required: connect Upstash for Redis to this Vercel project, then redeploy.','Connect Upstash for Redis to this project, then redeploy.');
+fs.writeFileSync(path.join(dest,'lib/store.js'),source);
+fs.writeFileSync(path.join(dest,'package.json'),JSON.stringify({name,version:'0.1.0',private:true,scripts:{test:'node --test tests/*.test.js',build:"node -e \"console.log('Ready')\""},engines:{node:'22.x'}},null,2)+'\n');
+fs.copyFileSync(path.join(root,'vercel.json'),path.join(dest,'vercel.json'));
+fs.copyFileSync(path.join(root,'.gitignore'),path.join(dest,'.gitignore'));
+fs.writeFileSync(path.join(dest,'.env.example'),'UPSTASH_REDIS_REST_URL=\nUPSTASH_REDIS_REST_TOKEN=\nGAME_ROOM_NAMESPACE='+name+':v1\n');
+console.log('Starter created at '+dest+'; run npm test in that directory, then connect its own private GitHub repo to Vercel.');

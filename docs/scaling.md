@@ -1,0 +1,27 @@
+# Multiplayer capacity and release plan
+
+## Current beta
+
+Vercel serves static files and short authoritative HTTP functions. Redis room records are keyed by game/environment/room, compressed and updated with revision-checked Lua CAS; concurrent requests may retry. A lobby expires after 30 minutes of inactivity. Random join codes and private reconnect tokens are used; the server validates host-only actions, input bounds, and room membership.
+
+The local regression test uses 16 independent lobbies × 4 players = 64 virtual players, 30 polling batches (1,920 active polls), four service instances sharing an in-process CAS storage double. This is a correctness/concurrency test, not an internet load benchmark, Redis provider benchmark, or production capacity promise.
+
+During active play, clients target 180 ms between polls: P players generate approximately P / 0.18 requests/s. At 64 players, that is about 356 req/s or 1,280,000 req/hour. Each poll normally reads and conditionally writes Redis, so the baseline is ~2,560,000 storage commands/hour, before conflicts, retries and other requests. Real workloads vary with latency, idle/intermission time, and provider billing rules. Do not run a large public load test or purchase capacity without owner approval.
+
+## Scaling path
+
+1. Initial friend testing: use the Vercel/Redis path, restrict lobby access to codes, check usage and error dashboards. Simulate a few small rooms in production only after the database is connected.
+2. Measure actual latency, conflict retries, payload sizes, simulation time, reconnect behavior and usage at 2, 8, 32 and 64 players across rooms. Increase only after each stage passes. Target p95 lobby request time below the polling interval where possible; inspect game speed, not just HTTP success.
+3. For sustained use, move real-time simulation to long-lived authoritative Node workers, using SSE today or WebSockets in a later transport adapter. Vercel remains the frontend. The included Docker/SSE runtime is a migration starting point, not a multi-worker orchestrator. A Redis room directory must assign each room to one worker, and a gateway must route reconnects to that owner. Use periodic durable snapshots to recover after worker crashes; do not round-robin active rooms. Scale horizontally by number of rooms, CPU and network utilization. The worker runs the simulation at fixed tick rate instead of requiring every player poll to advance the game.
+4. Add permanent player accounts and campaign/statistics storage (e.g. managed PostgreSQL) when the design is approved. Separate transient room records from permanent saves. This has not been implemented. Larger single matches also need map spawn, UI, CPU, and gameplay balancing work; eight is the current lobby cap, not a claim about hundreds in one game.
+5. Production monitoring: error rates, p95/p99 latency, storage commands and conflict count, active rooms/players, network bandwidth, memory, tick delays and reconnect rate. Define usage/billing alerts and a cost ceiling before enabling public matchmaking.
+
+## Release gates
+
+- npm test and npm run build pass.
+- Original music hashes verified and engine/session unchanged by source separation.
+- Preview deployment has private database namespace; healthy API endpoint.
+- Manual desktop and mobile browser test, two distinct profiles join/ready/play/reconnect.
+- Live load test on owner-approved budget; no cross-room information leakage or persistent failures.
+- Promote tested release; retain previous deployment for rollback.
+- Keep all credentials out of source code and browser JS.

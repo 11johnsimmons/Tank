@@ -1,0 +1,16 @@
+{
+  "name": "my-tank-vercel",
+  "version": "0.45.2",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build.js",
+    "test:load": "node --test tests/capacity.test.js",
+    "dev": "npm run build && node scripts/local-server.js",
+    "start:dedicated": "npm run build && node runtime/server.js",
+    "new-game": "node scripts/new-game.js"
+  },
+  "engines": {
+    "node": "22.x"
+  }
+}

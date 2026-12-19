@@ -1,0 +1,3 @@
+# My Tank repository instructions
+
+Use this repository as the authoritative game source. Preserve original game mechanics and assets unless a requested change needs them. Edit lib engine/session and canonical JSON maps, then run npm test and npm run build. Do not edit generated browser engine files. Use a feature branch for changes and review before publishing main. Keep secrets out of commits; never add a paid service without approval. Check for regressions in solo and online paths. Do not call any hosted load test safe or claim capacity until actual measured results exist. Reuse the starter generator for separate game repositories, not extra apps in My Tank's production project.

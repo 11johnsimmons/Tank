@@ -1,3 +1,38 @@
-# My Tank
+# My Tank — v45.2 online beta
 
-Original tabletop tank game. Source import in progress.
+The existing tabletop tank game, not a remake. The browser UI, campaign/classic maps, AI and session rules are retained from the v45.1 build (based on v44.2). The browser and Node server now share the canonical engine and map source files. Original music tracks are individual binary assets; the build checks their SHA-256 hashes.
+
+## Development
+
+- `npm test` — game, lobby, authorization, HTTP, and concurrent-room tests.
+- `npm run build` — assemble shared browser JavaScript and map assets.
+- `npm run dev` — local-only Vercel API simulator at http://127.0.0.1:3000. Uses in-process room storage unless Redis variables are supplied. This is never the production fallback.
+- `npm run start:dedicated` — the original lower-latency SSE/HTTP Node runtime (LAN or dedicated TLS-proxied host). Dockerfile included. This remains an in-memory single-process server; don't put arbitrary replicas behind a load balancer without room affinity and shared session recovery.
+- `npm run new-game -- new-game /absolute/new/project/path` — generate an independent Vercel-compatible multiplayer starter with private rooms, authenticated actions, Ready/Start, reconnection, storage isolation, a sample game, and tests.
+
+## Deployment
+
+1. Push this complete project root to the GitHub repository. Make `main` the production branch and use feature branches for previews.
+2. Import the GitHub repository on Vercel. Build command: `npm run build`; output directory: `public`; Node.js 22. Configuration is included.
+3. Attach Upstash for Redis using Vercel's [Marketplace integration](https://vercel.com/marketplace/upstash/upstash-kv). Select a free plan only if suitable; inspect quotas and approve any costs before upgrading. Inject the Redis REST URL and token through server-only environment variables.
+4. Redeploy with the new variables. Check `/api/room` for `{"ok":true}`. Verify the production URL in two separate browser profiles: host, join with code, Ready, Start, move, shoot, reconnect.
+5. Share the stable production URL and lobby code. Never share a Redis token or Vercel credential.
+
+The offline solo mode can operate in the browser without the multiplayer database after assets have loaded. The online API deliberately reports a setup error if Redis is missing. Preview keys are isolated from production; use a separate preview database if practical.
+
+## Architecture
+
+| Directory | Purpose |
+| --- | --- |
+| `lib/engine.js`, `lib/session.js` | Original shared game engine and campaign |
+| `lib/campaign.json`, `lib/classic.json` | Canonical levels |
+| `public/` | Browser UI, artwork, music and client transport |
+| `api/room.js`, `lib/rooms.js`, `lib/store.js` | Authoritative serverless room service with atomic Redis CAS and expiry |
+| `runtime/` | Original Node SSE server and transport, adapted to the shared source |
+| `starter/`, `scripts/new-game.js` | Independent future game starter |
+| `tests/` | Automated regression and multi-room checks |
+| `docs/scaling.md` | Capacity model and deployment acceptance criteria |
+
+This beta supports up to eight players per lobby (including any configured AI slots), with many independent room keys. Online supports Campaign, Classic, Team Battle and FFA; Survival, Custom, collaborative Intelligence Reports, advanced orders and permanent multiplayer campaign saves are not fully implemented online. Solo/local behavior has additional features. Do not claim hosted capacity before the live tests.
+
+Original v44.2 standalone HTML and v45.0/v45.1 archives are retained separately as historical backups. The current source is intended to be the single GitHub source of truth. No paid service is created by this source alone.
