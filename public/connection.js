@@ -65,7 +65,7 @@ window.TankConnection=class {
   const now=performance.now(),age=now-this.lastStateAt;
   // Pongs alone do not mean that the simulation stream is healthy.
   const playing=this.state?.phase==='playing'&&!this.state.onlinePaused;
-  this.stalled=playing&&age>450;
+  this.stalled=playing&&age>350;
   if(playing&&age>200)this.resync();
   if(now-this.lastPacketAt>5500||(playing&&age>2800)){this.socket.close();return}
   if(now-this.lastPing>=1000){this.lastPing=now;this.ping()}

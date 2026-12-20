@@ -1,4 +1,5 @@
 'use strict';
+const I=require('../lib/intermission');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {performance}=require('node:perf_hooks');
 const E=require('../lib/engine'),S=require('../lib/session'),campaign=require('../lib/campaign.json'),classic=require('../lib/classic.json');
@@ -16,7 +17,7 @@ function createService(options={}){
   const sendAll=(r,m)=>members(r).forEach(p=>emit(p.connection,m));
   const lobbyPacket=r=>({type:'lobby',host:r.host,cfg:r.cfg,ready:r.run?.ready||r.ready,players:E.rosterFor(memberPlayers(r),r.cfg)});
   function broadcastLobby(r){sendAll(r,lobbyPacket(r))}
-  function stateFor(r,p){const v={...S.state(r.run,p.id),...P.metadata(r,members(r))};v.players=v.players.map(q=>({...q,connected:q.ai?true:!!r.members.get(q.id)?.connection?.response}));return v}
+  function stateFor(r,p){const v={...S.state(r.run,p.id),...I.details(r,p,members(r)),...P.metadata(r,members(r))};v.players=v.players.map(q=>({...q,connected:q.ai?true:!!r.members.get(q.id)?.connection?.response}));return v}
   function sendState(r){if(!r.run)return;for(const p of members(r))emit(p.connection,{type:'state',state:stateFor(r,p)})}
   function allReady(r){const ready=r.run?.ready||r.ready;return members(r).every(p=>!ready[p.id]&&p.connection?.response&&!p.connection.response.destroyed)}
   function newCode(){let result;do{result=Array.from(crypto.randomBytes(6),n=>ALPHABET[n%ALPHABET.length]).join('')}while(rooms.has(result));return result}
@@ -61,8 +62,9 @@ function createService(options={}){
     c.budget=Math.min(100,c.budget+(now-c.budgetTime)*.06);c.budgetTime=now;if(c.budget<1)throw Error('Too many messages');c.budget--;
     const deny=()=>{throw Error('Only the host can perform that action.')};
     switch(m.type){
-      case 'pause': if(!host)deny();if(P.pauseRoom(r,members(r),true))sendState(r);break;
-      case 'resume': if(!host)deny();if(P.pauseRoom(r,members(r),false))sendState(r);break;
+      case 'role': case 'prepare': case 'dismiss': I.handle(r,p,m,members(r),q=>!!q.connection?.response,deny);sendState(r);break;
+ case 'pause': if(!host&&!p.coHost)deny();if(P.pauseRoom(r,members(r),true))sendState(r);break;
+      case 'resume': if(!host&&!p.coHost)deny();if(P.pauseRoom(r,members(r),false))sendState(r);break;
       case 'input': if(run?.phase==='playing'&&!r.paused){p.input=cleanInput(m.input);p.inputAt=now;}break;
       case 'ready': if(!run||run.phase==='intermission'){const ready=run?.ready||r.ready;ready[p.id]=m.value===true;if(run){run.countdown=10;sendState(r)}else broadcastLobby(r)}break;
       case 'start': if(!host)deny();if(run)break;if(!allReady(r))throw Error('Everyone must be ready before starting.');r.run=S.start(campaign,memberPlayers(r),r.cfg,null);r.run.ready={};S.launch(r.run);sendState(r);break;

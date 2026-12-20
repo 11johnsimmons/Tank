@@ -1,0 +1,23 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const S=require('../lib/session'),R=require('../lib/rooms');
+test('guest requests, host approval, role grants and revocation',()=>{
+ const cfg=require('../lib/validate').cleanConfig({mode:'campaign',maxPlayers:3});
+ const r={members:[],ready:{},cfg};
+ const [h,g]=['Host','Guest'].map(name=>R.addMember(r,{profile:{name}},1));
+ r.host=h.id;
+ const run=r.run=S.start(require('../lib/campaign.json'),R.memberPlayers(r,1),cfg,null);
+ Object.assign(run,{phase:'intermission',round:3,flags:1,history:[{round:2,win:true}]});
+ const act=(p,type,key,value)=>R.apply(r,p,{type,key,value,id:g.id,round:3},2);
+ for(const k of ['flag','intel','flag'])act(g,'prepare',k);
+ assert.equal(R.state(r,h,2).state.requests.length,2);
+ assert.equal(run.flags,1);assert.equal(run.intelReports,1);
+ assert.throws(()=>act(g,'role',null,true));
+ act(h,'role',null,true);act(g,'pause');assert.ok(r.paused);act(g,'resume');
+ assert.throws(()=>act(g,'checkpoint'));
+ act(h,'role',null,false);assert.throws(()=>act(g,'pause'));
+ act(h,'dismiss','flag');assert.equal(run.requests.length,1);
+ act(h,'prepare','flag');assert.equal(run.flags,0);
+ act(h,'prepare','intel');act(h,'prepare','intel');
+ assert.equal(run.intelReports,0);assert.ok(R.state(r,g,2).state.reportOpen);
+ S.launch(run);assert.ok(!run.reportOpen);assert.ok(!run.requests);
+});
