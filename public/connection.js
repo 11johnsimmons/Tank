@@ -1,6 +1,22 @@
 /* Persistent full-duplex connection. No request-per-input or client-driven physics. */
 window.TankConnection=class {
- constructor(){this.readyState=0;this.closed=false;this.edgeTriggers=true;this.realtime=true;this.errors=0;this.latency=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;this.lastInputAt=0;this.retry=0;this.seq=0;this.open()}
+ constructor(){this.readyState=0;this.closed=false;this.edgeTriggers=true;this.realtime=true;this.errors=0;this.latency=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;this.lastInputAt=0;this.retry=0;this.seq=0;
+  this.resume=()=>{
+   if(this.closed||!this.join||globalThis.document?.hidden)return;
+   if(this.readyState===1&&this.socket.readyState===WebSocket.OPEN&&performance.now()-this.lastPacketAt<2500){
+    this.resync();this.ping();return;
+   }
+   if(this.socket.readyState===WebSocket.CONNECTING)return;
+   clearTimeout(this.reconnectTimer);clearTimeout(this.timeout);clearInterval(this.timer);
+   const old=this.socket;this.socket=null;old.close();
+   this.retry=0;this.onreconnecting?.();this.open();
+  };
+  this.lifecycle=on=>{
+   const method=on?'addEventListener':'removeEventListener';
+   globalThis.document?.[method]?.('visibilitychange',this.resume);
+   for(const event of ['pageshow','online','focus'])window[method]?.(event,this.resume);
+  };
+  this.lifecycle(true);this.open()}
  open(){
   if(this.closed)return;
   const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/ws');
@@ -34,7 +50,7 @@ window.TankConnection=class {
   ws.onclose=()=>{
    if(this.closed||this.socket!==ws)return;clearTimeout(this.timeout);clearInterval(this.timer);this.readyState=0;this.errors++;
    if(this.join&&this.retry<12){this.onreconnecting?.();this.reconnectTimer=setTimeout(()=>this.open(),Math.min(3000,350*2**Math.min(3,this.retry++)));}
-   else{this.readyState=3;this.onerror?.();this.onclose?.();}
+   else{this.lifecycle(false);this.readyState=3;this.onerror?.();this.onclose?.();}
   };
  }
  raw(packet){if(this.socket?.readyState===WebSocket.OPEN&&this.socket.bufferedAmount<128*1024){this.socket.send(JSON.stringify(packet));return true}return false;}
@@ -80,5 +96,5 @@ window.TankConnection=class {
    a.sent=now;
   }
  }
- close(){this.closed=true;this.readyState=3;clearTimeout(this.timeout);clearTimeout(this.reconnectTimer);clearInterval(this.timer);this.raw({type:'leave'});this.socket?.close();}
+ close(){this.lifecycle(false);this.closed=true;this.readyState=3;clearTimeout(this.timeout);clearTimeout(this.reconnectTimer);clearInterval(this.timer);this.raw({type:'leave'});this.socket?.close();}
 };
