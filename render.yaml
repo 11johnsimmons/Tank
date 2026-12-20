@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: my-tank-realtime
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: node scripts/local-server.js
+    healthCheckPath: /healthz
