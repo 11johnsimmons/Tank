@@ -15,7 +15,7 @@ async function createBackend(env=process.env){
   res.writeHead(!health?404:draining?503:200,{'Content-Type':'application/json','Cache-Control':'no-store'});
   res.end(JSON.stringify(health?{ok:!draining,version:require('../package.json').version,persistent}:{}));
  });
- const sockets=new WebSocketServer({noServer:true,maxPayload:32000,perMessageDeflate:false});
+ const sockets=new WebSocketServer({noServer:true,maxPayload:131072,perMessageDeflate:false});
  server.on('upgrade',(req,socket,head)=>{
   if(draining||req.url!=='/api/ws')return socket.destroy();
   sockets.handleUpgrade(req,socket,head,ws=>{

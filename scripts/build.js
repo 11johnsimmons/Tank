@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const root=path.resolve(__dirname,'..'), out=path.join(root,'public','generated');
 fs.mkdirSync(out,{recursive:true});
-for(const name of ['engine','session','wire'])fs.copyFileSync(path.join(root,'lib',name+'.js'),path.join(out,name+'.js'));
+for(const name of ['engine','session','wire','campaign-transfer'])fs.copyFileSync(path.join(root,'lib',name+'.js'),path.join(out,name+'.js'));
 // This public value is fixed at build time. Never accept a destination from an invite.
 const endpoint=require('../lib/endpoint')(process.env.TANK_WS_URL);
 fs.appendFileSync(path.join(out,'wire.js'),'\nwindow.TANK_WS_URL='+JSON.stringify(endpoint)+';\n');

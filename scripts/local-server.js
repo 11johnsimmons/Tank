@@ -14,7 +14,7 @@ const server=http.createServer(async(req,res)=>{
  if(pathname==='/api/room'){
   try {
    let body='',size=0;
-   for await(const chunk of req){size+=chunk.length;if(size>32000){res.writeHead(413);res.end();return}body+=chunk.toString('utf8')}
+   for await(const chunk of req){size+=chunk.length;if(size>131072){res.writeHead(413);res.end();return}body+=chunk.toString('utf8')}
    req.body=body;
    res.status=c=>{res.statusCode=c;return res};
    res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data))};
@@ -26,7 +26,7 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');
  fs.createReadStream(file).pipe(res);
 });
-const wss=new WebSocketServer({noServer:true,maxPayload:32000,perMessageDeflate:false});
+const wss=new WebSocketServer({noServer:true,maxPayload:131072,perMessageDeflate:false});
 server.on('upgrade',(req,socket,head)=>{if(new URL(req.url,'http://localhost').pathname!=='/api/ws'){socket.destroy();return}wss.handleUpgrade(req,socket,head,ws=>hub.attach(ws,req.socket.remoteAddress))});
 server.on('close',()=>{wss.close();void hub.close()});
 if(require.main===module)server.listen(Number(process.env.PORT||3000),process.env.RENDER?'0.0.0.0':'127.0.0.1',()=>console.log('My Tank dev server at http://localhost:' + server.address().port));
