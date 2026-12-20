@@ -10,6 +10,7 @@ const {WebSocketServer}=require('ws'),{createHub}=require('../lib/realtime'),{me
 const hub=createHub(process.env.REDIS_URL||process.env.KV_URL?redisBus():memoryBus());
 const server=http.createServer(async(req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
+ if(pathname==='/healthz'){res.writeHead(200);res.end('ok');return}
  if(pathname==='/api/room'){
   try {
    let body='',size=0;
@@ -28,5 +29,5 @@ const server=http.createServer(async(req,res)=>{
 const wss=new WebSocketServer({noServer:true,maxPayload:32000,perMessageDeflate:false});
 server.on('upgrade',(req,socket,head)=>{if(new URL(req.url,'http://localhost').pathname!=='/api/ws'){socket.destroy();return}wss.handleUpgrade(req,socket,head,ws=>hub.attach(ws,req.socket.remoteAddress))});
 server.on('close',()=>{wss.close();void hub.close()});
-if(require.main===module)server.listen(Number(process.env.PORT||3000),'127.0.0.1',()=>console.log('My Tank dev server at http://localhost:' + server.address().port));
+if(require.main===module)server.listen(Number(process.env.PORT||3000),process.env.RENDER?'0.0.0.0':'127.0.0.1',()=>console.log('My Tank dev server at http://localhost:' + server.address().port));
 module.exports=server;
