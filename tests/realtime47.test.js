@@ -110,3 +110,22 @@ test('creator returns to a full match, keeps the same tank and can start the nex
  assert.equal(r.run.phase,'playing');
  assert.equal(again.state.view.own,id);assert.equal(again.state.round,2);
 });
+test('new lobby restores creator mission and checkpoint without giving guests the private key',async t=>{
+ let now=100000;const clock=()=>now,hub=createHub(memoryBus(clock),{clock,manual:true});await hub.start();t.after(()=>hub.close());
+ const cfg={mode:'campaign'},host=new Socket(),guest=new Socket();hub.attach(host);hub.attach(guest);
+ host.sendTo({type:'create',cfg});await drain();
+ const {token,code}=host.welcome;
+ guest.sendTo({type:'join',code});await drain();
+ host.action(1,'ready',{value:false});guest.action(1,'ready',{value:false});host.action(2,'start');await drain();
+ const r=hub.rooms.get(code).r;r.run.round=11;r.run.checkpoint.round=8;r.run.flags=1;
+ now+=1600;hub.step();await drain();
+ assert.ok(host.received.some(m=>m.type==='campaignSaved'&&m.round===11));
+ assert.ok(!guest.received.some(m=>m.type==='campaignSaved'));
+ const second=new Socket();hub.attach(second);second.sendTo({type:'create',cfg,campaignKey:token});await drain();
+ assert.notEqual(second.welcome.code,code);second.action(1,'ready',{value:false});second.action(2,'start');await drain();
+ const next=hub.rooms.get(second.welcome.code).r;
+ assert.equal(next.run.round,11);assert.equal(next.run.checkpoint.round,8);assert.equal(next.run.flags,1);
+ assert.ok(!JSON.stringify(second.received).includes(token));
+ const bad=new Socket();hub.attach(bad);bad.sendTo({type:'create',cfg,campaignKey:guest.welcome.token});await drain();
+ assert.ok(bad.received.some(m=>m.type==='error'));
+});

@@ -1,6 +1,6 @@
 /* Persistent full-duplex connection. No request-per-input or client-driven physics. */
 window.TankConnection=class {
- constructor(){this.readyState=0;this.closed=false;this.edgeTriggers=true;this.realtime=true;this.errors=0;this.latency=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;this.lastInputAt=0;this.retry=0;this.seq=0;
+ constructor(){this.diagnostics={started:performance.now(),received:0,resyncs:0,reconnections:0};this.readyState=0;this.closed=false;this.edgeTriggers=true;this.realtime=true;this.errors=0;this.latency=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;this.lastInputAt=0;this.retry=0;this.seq=0;
   this.resume=()=>{
    if(this.closed||!this.join||globalThis.document?.hidden)return;
    if(this.readyState===1&&this.socket?.readyState===WebSocket.OPEN&&performance.now()-this.lastPacketAt<2500){
@@ -19,11 +19,15 @@ window.TankConnection=class {
   this.lifecycle(true);this.open()}
  open(){
   if(this.closed)return;
-  const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/ws');
+  const ws=new WebSocket(window.TANK_WS_URL||((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/ws'));
   this.socket=ws;this.readyState=0;
-  this.timeout=setTimeout(()=>ws.close(),8000);
+  this.timeout=setTimeout(()=>{
+   if(this.closed||this.socket!==ws||this.readyState===1)return;
+   ws.close();
+   if(this.socket===ws)ws.onclose();
+  },window.TANK_WS_URL&&!this.join?90000:8000);
   ws.onopen=()=>{
-   clearTimeout(this.timeout);if(this.closed||this.socket!==ws)return;
+   if(this.closed||this.socket!==ws)return;clearTimeout(this.timeout);
    this.readyState=1;this.seq=0;this.state=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;
    this.bufferSince=null;this.awaitingBoard=!!this.stateBeforeDisconnect;this.lastAck=0;this.ackAt=this.lastStateAt=this.lastPacketAt=performance.now();this.resyncAt=null;this.stalled=false;
    if(this.join)this.raw(this.join);else this.onopen?.();
@@ -32,10 +36,11 @@ window.TankConnection=class {
   ws.onmessage=e=>{
    if(this.closed||this.socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
    this.lastPacketAt=performance.now();
+   this.diagnostics.received+=e.data.length;
    if(m.type==='pong47'){const sample=performance.now()-m.at;if(sample>=0&&sample<10000)this.latency=this.latency==null?sample:this.latency*.75+sample*.25;return}
    if(m.type==='heartbeat47')return;
    if(m.type==='ack'){this.actions=this.actions.filter(a=>a.id>m.id);this.flushActions();return}
-   if(m.type==='welcome'){if(this.requestedSeat)this.awaitingBoard=true;const rejoining=!!this.join?.token;this.join={type:'join',wire:48,code:m.code,token:m.token,profile:this.profile};this.retry=0;this.errors=0;if(rejoining)this.onreconnected?.();}
+   if(m.type==='welcome'){if(this.requestedSeat)this.awaitingBoard=true;if(m.inMatch===false)this.awaitingBoard=this.stateBeforeDisconnect=false;const rejoining=!!this.join?.token;this.join={type:'join',wire:48,code:m.code,token:m.token,profile:this.profile};this.retry=0;this.errors=0;if(rejoining){this.diagnostics.reconnections++;this.onreconnected?.()}}
    if((m.type==='state'||m.type==='delta')&&Number.isSafeInteger(m.seq)&&m.seq<=this.seq)return;
    if(m.type==='state'){this.awaitingBoard=false;this.stateBeforeDisconnect=true;this.seq=m.seq;this.state=m.state;}
    if(m.type==='delta'){
@@ -63,7 +68,7 @@ window.TankConnection=class {
  resync(){
   const now=performance.now();
   if(this.resyncAt==null||now-this.resyncAt>=350){
-   if(this.raw({type:'resync'}))this.resyncAt=now;
+   if(this.raw({type:'resync'})){this.resyncAt=now;this.diagnostics.resyncs++}
   }
  }
  checkLink(){

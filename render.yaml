@@ -5,6 +5,11 @@ services:
     plan: free
     region: oregon
     branch: main
-    buildCommand: npm ci && npm run build
-    startCommand: node scripts/local-server.js
+    buildCommand: npm ci --omit=dev
+    startCommand: node runtime/render.js
     healthCheckPath: /healthz
+    envVars:
+      - key: TANK_TEST_MEMORY
+        value: "1"
+      - key: NODE_VERSION
+        value: "22"
