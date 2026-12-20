@@ -1,6 +1,14 @@
-# My Tank — v48 online beta
+# My Tank — v49 online beta
 
 The existing tabletop tank game, not a remake. The browser UI, campaign/classic maps, AI and session rules are retained from the v45.1 build (based on v44.2). The browser and Node server now share the canonical engine and map source files. Original music tracks are individual binary assets; the build checks their SHA-256 hashes.
+
+## Update 49
+
+Pressure plates respond to tank contact on the same step. The eight-second gate timer on Open Sesame still runs from release. The shared engine searches nearby obstacles and reuses routes during a single AI decision. A bomb and a shot can both register in one step. Normal collision rules still apply.
+
+Online clients interpolate movement while using the newest terrain and mine state. A short visual preview of your own missile stops at visible obstacles. The server determines bank shots, damage and ammunition. A stale stream requests a fresh board and reconnects if it cannot recover.
+
+Run `node --test tests/gameplay49.test.js` for the focused checks, including two simulated clients, a missing update, global pause and a level 11 bomb fuse.
 
 ## Update 48
 

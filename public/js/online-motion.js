@@ -22,21 +22,42 @@
   return result;
  }
  class Buffer{
-  reset(){this.history=[];this.to=null;this.at=0;this.presentT=-Infinity;}
+  reset(){this.history=[];this.to=null;this.at=0;this.presentT=-Infinity;this.readAt=null;}
   constructor(){this.reset();}
   push(view,now,frozen=false){
    if(!view){this.reset();return;}
    const last=this.to;
-   if(frozen||!compatible(last,view)||view.t<=last.t){this.history=[view];this.to=view;this.at=now;this.presentT=view.t;return;}
+   if(frozen||!compatible(last,view)||view.t<=last.t){this.history=[view];this.to=view;this.at=now;this.presentT=view.t;this.readAt=null;return;}
    this.to=view;this.at=now;this.history.push(view);if(this.history.length>12)this.history.shift();
   }
   read(now){
    if(!this.to)return null;
    const a=this.history;
    if(a.length<2)return this.to;
-   const target=Math.max(this.presentT,Math.min(this.to.t,this.to.t+Math.max(0,now-this.at)/1000-.075));this.presentT=target;
+   // Move the render clock steadily through uneven packet arrivals.
+   const ideal=Math.min(this.to.t,this.to.t+Math.max(0,now-this.at)/1000-.075);
+   let target=ideal;
+   if(this.readAt!=null){
+    const dt=Math.max(0,now-this.readAt)/1000,expected=this.presentT+dt;
+    if(Math.abs(ideal-expected)<.15)target=expected+clamp(ideal-expected,-dt*.15,dt*.15);
+   }
+   this.readAt=now;target=clamp(target,this.presentT,this.to.t);this.presentT=target;
    for(let i=1;i<a.length;i++)if(a[i].t>=target){
-    const p=a[i-1],q=a[i];return blend(p,q,clamp((target-p.t)/(q.t-p.t),0,1));
+    const p=a[i-1],q=a[i],frame=blend(p,q,clamp((target-p.t)/(q.t-p.t),0,1));
+    if(q===this.to)return frame;
+    // Interpolate positions only. Terrain, fuses, blasts, visibility and
+    // removals are always from the newest server frame.
+    const out={...this.to,t:frame.t};
+    for(const k of ['tanks','shots']){
+     const prior=new Map((frame[k]||[]).map(row=>[row.id,row]));
+     out[k]=(this.to[k]||[]).map(row=>{
+      const old=prior.get(row.id);
+      if(!old||old.state!==row.state||old.bounces!==row.bounces||
+         Math.hypot(old.x-row.x,old.y-row.y)>(k==='tanks'?1.25:4))return row;
+      return {...row,x:old.x,y:old.y,...(k==='shots'?{age:old.age}:{aim:old.aim,body:old.body})};
+     });
+    }
+    return out;
    }
    return this.to;
   }
@@ -47,22 +68,24 @@
    let x=Number(i.x)||0,y=Number(i.y)||0,mag=Math.max(1,Math.hypot(x,y));x/=mag;y/=mag;
    const q={...p};
    if(Math.hypot(x,y)<=.04)return q;
-   q.body=angle(q.body,Math.atan2(y,x),clamp(dt*12.56,0,1));
+   const heading=Math.atan2(y,x)-q.body;
+   q.body+=clamp(Math.atan2(Math.sin(heading),Math.cos(heading)),-dt*12.56,dt*12.56);
    for(let remain=dt;remain>1e-6;){const h=Math.min(1/60,remain);remain-=h;
-     if(canMove(q.x+x*3*h,q.y))q.x+=x*3*h;
-     if(canMove(q.x,q.y+y*3*h))q.y+=y*3*h;
+     if(x){if(canMove(q.x+x*3*h,q.y))q.x+=x*3*h;else canMove.slide?.(q,x*3*h,0)}
+     if(y){if(canMove(q.x,q.y+y*3*h))q.y+=y*3*h;else canMove.slide?.(q,0,y*3*h)}
    }
    return q;
  }
  class Predictor{
   constructor(){this.reset();}
   reset(){this.pose=null;this.auth=null;this.key=null;this.at=0;this.history=[];this.error={x:0,y:0};}
-  read(auth,view,input,now,rtt,canMove,enabled,seq=0,ack=0){
+  read(auth,view,input,now,rtt,canMove,enabled,seq=0,ack=0,receivedAt=now){
    if(!auth)return null;
    const key=[view.round,view.name,view.floor,auth.id].join(':');
    const active=enabled&&auth.state==='active'&&!auth.station&&!auth.towing&&!auth.repairing&&!(auth.stunUntil>view.t);
    if(!active||this.key!==key||!this.pose){
-    this.reset();this.key=key;this.pose={...auth};this.auth=auth;this.at=now;
+    this.reset();this.key=key;this.pose={...auth};this.auth=auth;this.at=now;this.serverTime=view.t;
+    this.history.push({x:active?input.x||0:0,y:active?input.y||0:0,at:now,seq});
     return {...auth,aim:Number.isFinite(input.aim)?input.aim:auth.aim};
    }
    const dt=clamp((now-this.at)/1000,0,.05);this.at=now;
@@ -70,16 +93,19 @@
    if(!previous||previous.x!==input.x||previous.y!==input.y||previous.seq!==seq)this.history.push({x:input.x||0,y:input.y||0,at:now,seq});
    while(this.history.length>1&&this.history[1].at<now-350)this.history.shift();
    this.pose=walk(this.pose,input,dt,canMove);
-   if(auth!==this.auth){
+   if(auth!==this.auth||view.t!==this.serverTime){
+    this.serverTime=view.t;
     // Estimate the time between the authoritative frame and presentation, then replay
     // the recent local inputs. Unacknowledged changes are kept through reconciliation.
     const pending=this.history.find(h=>h.seq>ack);
-    const from=clamp(Math.min(now-clamp((rtt||50)/2,0,180),pending?.at??now),now-250,now);
+    // The tick reflects controls sent one full trip ago, plus any time
+    // between packet receipt and drawing. Replaying half that led to pullback.
+    const from=clamp(Math.min(receivedAt-clamp(rtt??50,0,200),pending?.at??now),Math.max(now-250,this.history[0].at),now);
     let target={...auth},t=from,held=this.history.findLast(h=>h.at<=from)||this.history[0]||input;
     for(const h of this.history){if(h.at<=from)continue;target=walk(target,held,(h.at-t)/1000,canMove);held=h;t=h.at;}
     target=walk(target,held,(now-t)/1000,canMove);
     const dx=target.x-this.pose.x,dy=target.y-this.pose.y;
-    if(Math.hypot(dx,dy)>1.1){this.pose=target;this.error={x:0,y:0};}
+    if(Math.hypot(dx,dy)>1.1||(!canMove(this.pose.x,this.pose.y)&&canMove(target.x,target.y))){this.pose=target;this.error={x:0,y:0};}
     else this.error={x:dx,y:dy};
     this.auth=auth;
    }
@@ -102,5 +128,31 @@
   }
   return out;
  }
- return {Buffer,Predictor,walk,blend,localTank};
+ // No speculative damage, bounced trajectories or changes to ammunition.
+ class LocalFire{
+  reset(){this.pending=null;this.last=-Infinity;this.key=null}
+  constructor(){this.reset()}
+  start(view,pose,now,speed,cooldown){
+   if(!pose||pose.state!=='active'||pose.stunUntil>view.t||pose.cd>0||
+      pose.ammoUsed>=pose.ammoCap||now-this.last<cooldown*1000||this.pending)return;
+   this.last=now;this.key=[view.round,view.floor,view.own].join(':');
+   this.pending={count:pose.stats.shots,id:-1,x:pose.x,y:pose.y,age:0,
+    dx:Math.cos(pose.aim)*speed,dy:Math.sin(pose.aim)*speed};
+  }
+  draw(view,paint,now,receivedAt,rtt,preview){
+   const own=view.tanks.find(t=>t.id===view.own);
+   if(!own||own.state!=='active'||this.key!==[view.round,view.floor,view.own].join(':'))this.reset();
+   const since=(now-this.last)/1000,latency=clamp((rtt??50)/1000,0,.2);
+   if(this.pending&&(own.stats.shots!==this.pending.count||since>latency+.1))this.pending=null;
+   const shots=paint.shots.filter(b=>!b.ownShot);
+   for(const b of view.shots)if(b.ownShot){
+    const dt=clamp((now-receivedAt)/1000+latency*.5,0,.14);
+    const buffered=paint.shots.find(a=>a.id===b.id);
+    shots.push(b.banked||b.mortar?(buffered?.bounces===b.bounces?buffered:b):preview(view,b,dt));
+   }
+   if(this.pending)shots.push(preview(view,this.pending,clamp(since,0,.14)));
+   return shots;
+  }
+ }
+ return {Buffer,Predictor,LocalFire,walk,blend,localTank};
 });
