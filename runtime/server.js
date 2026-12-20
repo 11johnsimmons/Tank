@@ -31,9 +31,16 @@ function createService(options={}){
     }else if(body.type==='join'){
       r=rooms.get(str(body.code,12).toUpperCase());if(!r)throw Error('Lobby code not found or expired.');
       p=members(r).find(q=>q.token===body.token);
-      if(!p&&(r.run||r.members.size>=r.cfg.maxPlayers))throw Error(r.run?'Match already started. Existing players can reconnect.':'Lobby is full.');
+      if(!p&&r.run&&(r.run.phase!=='intermission'||r.run.complete))throw Error('Match already started. Join during intermission. Existing players can reconnect.');
+      if(!p&&r.members.size>=r.cfg.maxPlayers)throw Error('Lobby is full.');
     }else throw Error('Invalid connection request.');
-    if(!p){p={id:'p-'+random(9),token:random(),profile:cleanProfile(body.profile),input:{},inputAt:0};r.members.set(p.id,p);r.ready[p.id]=true;if(!r.host)r.host=p.id;}
+    if(!p){p={id:'p-'+random(9),token:random(),profile:cleanProfile(body.profile),input:{},inputAt:0};r.members.set(p.id,p);r.ready[p.id]=true;if(!r.host)r.host=p.id;
+      if(r.run){
+        r.run.players.push({...p.profile,id:p.id,connected:true});
+        r.run.ready[p.id]=true;
+        r.run.countdown=10;
+        r.run.armor[p.id]={value:2,max:E.MAX_PLAYER_ARMOR};
+      }}
     closeConnection(p.connection,false);
     const c={id:random(),room:r,player:p,response:null,created:clock(),lastMessage:clock(),budget:100,budgetTime:clock()};p.connection=c;connections.set(c.id,c);r.lastActive=clock();return {connection:c.id};
   }

@@ -20,10 +20,11 @@ window.TankConnection=class {
    if(m.type==='heartbeat47')return;
    if(m.type==='ack'){this.actions=this.actions.filter(a=>a.id>m.id);this.flushActions();return}
    if(m.type==='welcome'){const rejoining=!!this.join?.token;this.join={type:'join',wire:48,code:m.code,token:m.token,profile:this.profile};this.retry=0;this.errors=0;if(rejoining)this.onreconnected?.();}
+   if((m.type==='state'||m.type==='delta')&&Number.isSafeInteger(m.seq)&&m.seq<=this.seq)return;
    if(m.type==='state'){this.seq=m.seq;this.state=m.state;}
    if(m.type==='delta'){
     if(!this.state||m.base!==this.seq){this.resync();return;}
-    this.state=TankWire.apply(this.state,m.patch);
+    try{this.state=TankWire.apply(this.state,m.patch)}catch{this.resync();return}
     this.seq=m.seq;m={type:'state',state:this.state};
    }
    if(m.type==='state'){this.lastStateAt=this.lastPacketAt;this.stalled=false;}
@@ -49,7 +50,7 @@ window.TankConnection=class {
   // Pongs alone do not mean that the simulation stream is healthy.
   const playing=this.state?.phase==='playing'&&!this.state.onlinePaused;
   this.stalled=playing&&age>450;
-  if(this.stalled)this.resync();
+  if(playing&&age>200)this.resync();
   if(now-this.lastPacketAt>5500||(playing&&age>2800)){this.socket.close();return}
   if(now-this.lastPing>=1000){this.lastPing=now;this.ping()}
   this.flushActions();
@@ -63,6 +64,7 @@ window.TankConnection=class {
    // Do not queue stale samples. A stationary pointer/input only needs a keepalive.
    if(encoded===this.lastInput&&now-this.lastInputAt<120)return;
    const seq=this.inputSeq+1;
+   if(this.socket?.bufferedAmount>4096)return;
    if(this.raw({type:'input',seq,input:m.input})){this.inputSeq=seq;this.lastInput=encoded;this.lastInputAt=now;}return;
   }
   if(this.actions.length>=32)return;
