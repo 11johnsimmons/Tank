@@ -24,7 +24,7 @@ test('separate WebSocket owners and relays: one simulation, independent state, h
  assert.ok(!JSON.stringify(guest.state).includes(host.welcome.token));
  const ticks=async(n)=>{for(let i=0;i<n;i++){now+=17;a.step();b.step();await drain()}}
  // No browser polls or input messages are needed for the countdown or simulation.
- await ticks(200);assert.equal(item.r.run.countdown,0);assert.ok(game.t>0);
+ await ticks(320);assert.equal(item.r.run.countdown,0);assert.ok(game.t>0);
  const tank=game.tanks.find(t=>t.id===guest.welcome.id),x=tank.x,y=tank.y;
  guest.sendTo({type:'input',seq:1,input:{x:0,y:1,aim:0}});await drain();await ticks(12);
  assert.ok(Math.hypot(tank.x-x,tank.y-y)>.05);assert.equal(guest.state.ackInput,1);
@@ -32,7 +32,7 @@ test('separate WebSocket owners and relays: one simulation, independent state, h
  host.action(3,'pause');await drain();const frozen=JSON.stringify(game);await ticks(60);
  assert.equal(JSON.stringify(game),frozen);assert.equal(guest.state.onlinePaused,true);assert.equal(host.state.onlinePaused,true);
  guest.action(3,'resume');await drain();assert.equal(item.r.paused,true);
- host.action(4,'resume');await drain();assert.equal(item.r.run.countdown,3);assert.equal(guest.state.onlinePaused,false);assert.equal(guest.state.onlineResuming,true);
+ host.action(4,'resume');await drain();assert.equal(item.r.run.countdown,5);assert.equal(guest.state.onlinePaused,false);assert.equal(guest.state.onlineResuming,true);
  // Same discrete command ID may be retried but is applied only once.
  host.action(5,'chat',{text:'Once'});host.action(5,'chat',{text:'Once'});await drain();assert.equal(item.r.events.filter(e=>e.event.text==='Once').length,1);
  const resume=guest.welcome;guest.close();await drain();const rejoined=new Socket();b.attach(rejoined);rejoined.sendTo({type:'join',code:resume.code,token:resume.token});await drain();await drain();assert.equal(rejoined.welcome.id,resume.id);
@@ -75,4 +75,38 @@ test('real WebSocket handshake and two independent clients play without HTTP pol
  h.send({type:'action',id:2,message:{type:'start'}});await until(()=>g.received.find(m=>m.type==='state'&&m.state.phase==='playing'));
  await wait(250);assert.ok(g.received.some(m=>m.type==='delta'));
  h.send({type:'action',id:3,message:{type:'pause'}});await until(()=>g.received.find(m=>m.type==='state'&&m.state.onlinePaused));
+});
+
+test('creator returns to a full match, keeps the same tank and can start the next round',async t=>{
+ let now=100000;
+ const hub=createHub(memoryBus(()=>now),{clock:()=>now,manual:true});
+ await hub.start();t.after(()=>hub.close());
+ async function enter(message){
+  const s=new Socket();hub.attach(s);s.sendTo(message);await drain();return s;
+ }
+ const original=await enter({type:'create',cfg:{mode:'campaign',maxPlayers:3}});
+ const {code,id,token}=original.welcome;
+ const guest=await enter({type:'join',code}),third=await enter({type:'join',code});
+ const r=hub.rooms.get(code).r;
+ for(const s of [original,guest,third])s.action(1,'ready',{value:false});
+ original.action(2,'start');
+ const tank=r.run.game.tanks.find(p=>p.id===id);
+ original.sendTo({type:'leave'});original.close();await drain();
+ assert.equal(r.host,guest.welcome.id);
+ const fake=await enter({type:'join',code,token:'wrong',resumeOnly:true});
+ assert.equal(fake.welcome,undefined);assert.equal(r.host,guest.welcome.id);
+ const back=await enter({type:'join',code,token,resumeOnly:true});
+ assert.equal(back.welcome.id,id);assert.equal(back.state.host,id);
+ assert.equal(back.state.view.own,id);assert.equal(r.members.length,3);
+ assert.equal(r.run.game.tanks.find(p=>p.id===id),tank);
+ back.sendTo({type:'leave'});back.close();await drain();
+ r.run.phase='intermission';r.run.round=2;r.run.ready={[id]:true};
+ const again=await enter({type:'join',code,token,resumeOnly:true});
+ assert.equal(again.state.host,id);
+ again.action(1,'ready',{value:false});
+ guest.action(2,'skip');assert.equal(r.run.phase,'intermission');
+ again.action(2,'skip');assert.equal(r.run.phase,'intermission');
+ for(let i=0;i<100;i++){now+=50;hub.step();await drain()}
+ assert.equal(r.run.phase,'playing');
+ assert.equal(again.state.view.own,id);assert.equal(again.state.round,2);
 });

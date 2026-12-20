@@ -128,7 +128,7 @@ test('two connected level 11 players see the same gate, pause, fuse and blast af
  h.action({type:'pause'});h.flush();const frozen=g.t;
  for(let j=0;j<20;j++)await advance();
  assert.equal(g.t,frozen);assert.ok(h.state.onlinePaused&&b.state.onlinePaused);
- h.action({type:'resume'});h.flush();for(let j=0;j<60;j++)await advance();
+ h.action({type:'resume'});h.flush();for(let j=0;j<100;j++)await advance();
  assert.equal(g.t,frozen);
  const seen=new Set(),secondMine=g.mines[0];
  for(let j=0;j<155;j++){
@@ -140,4 +140,165 @@ test('two connected level 11 players see the same gate, pause, fuse and blast af
   }
  }
  assert.equal(g.mines.length,0);assert.equal(seen.size,2);
+});
+
+test('input loss while board updates still arrive triggers recovery',()=>{
+ let now=0;const c=connection(()=>now),ws=c.socket;
+ ws.receive({type:'welcome',code:'ABCDEF',token:'test'});
+ for(let i=1;i<=12;i++){
+  now=i*200;
+  ws.receive({type:'state',seq:i,state:{phase:'playing',ackInput:0,view:{t:i}}});
+  c.send(JSON.stringify({type:'input',input:{x:1}}));c.checkLink();
+ }
+ assert.ok(ws.sent.some(m=>m.type==='resync'));
+ assert.equal(ws.readyState,3);assert.equal(c.retry,1);
+});
+
+test('two to three players across intermission, co-host authorization and repeated round input',async t=>{
+ let now=100000;
+ const clock=()=>now,hub=createHub(memoryBus(clock),{clock,manual:true});
+ await hub.start();t.after(()=>hub.close());
+ function client(){
+  const c=connection(clock),s=new EventEmitter();
+  s.readyState=1;s.bufferedAmount=0;s.close=()=>s.emit('close');
+  s.send=raw=>{const m=JSON.parse(raw);if(m.type==='welcome')c.welcome=m;c.socket.receive(m)};
+  hub.attach(s);
+  c.sendGame=m=>{c.send(JSON.stringify(m));for(const packet of c.socket.sent.splice(0))s.emit('message',Buffer.from(JSON.stringify(packet)),false)};
+  return c;
+ }
+ const h=client(),b=client(),c=client();
+ h.sendGame({type:'create',cfg:{mode:'campaign',maxPlayers:4}});await drain();
+ const code=h.welcome.code,r=hub.rooms.get(code).r;
+ b.sendGame({type:'join',code,profile:{name:'B'}});await drain();
+ const role=(p,value)=>({type:'coHost',id:p.welcome.id,value});
+ h.sendGame(role(b,true));assert.ok(r.members[1].coHost);
+ for(const p of [h,b])p.sendGame({type:'ready',value:false});
+ h.sendGame({type:'start'});b.sendGame({type:'pause'});
+ assert.equal(r.paused,true);assert.equal(h.state.pausedBy,'B');
+ b.sendGame({type:'resume'});assert.equal(r.paused,false);
+ h.sendGame(role(b,false));assert.ok(r.members[1].coHost);
+ const step=async()=>{now+=50;hub.step();await drain()};
+ for(let j=0;j<10;j++){
+  r.run.game.result={winner:r.run.game.tanks[0].team,stats:r.run.game.tanks.map(({id,name,team,state,stats})=>({id,name,team,state,stats}))};r.run.countdown=0;
+  S.tick(r.run,{});assert.equal(r.run.phase,'intermission');
+  if(j===0){
+   c.sendGame({type:'join',code});await drain();
+   assert.equal(c.state.players.filter(p=>!p.ai).length,3);
+   h.sendGame({type:'skip'});assert.equal(r.run.phase,'intermission');
+   b.sendGame(role(c,true));assert.ok(!r.members[2].coHost);
+   h.sendGame(role(b,false));h.sendGame(role(c,true));
+   b.sendGame({type:'pause'});assert.equal(r.paused,false);
+   c.sendGame({type:'pause'});assert.ok(r.paused);c.sendGame({type:'resume'});
+  }
+  for(const p of [h,b,c])p.sendGame({type:'ready',value:false});
+  h.sendGame({type:'skip'});assert.equal(r.run.phase,'intermission');
+  for(let tick=0;tick<300;tick++)S.tick(r.run,{});
+  assert.equal(r.run.phase,'playing');
+  r.run.countdown=0;
+  for(const p of [h,b,c])p.sendGame({type:'input',input:{x:1,aim:.4+j*.01}});
+  await step();
+  for(const p of [h,b,c]){
+   assert.equal(p.state.view.own,p.welcome.id);
+   assert.equal(p.state.ackInput,j+1);
+   assert.ok(p.state.view.tanks.some(t=>t.id===p.welcome.id&&!t.ai));
+  }
+ }
+});
+
+test('reopen game in a fresh tab, cancel leaving by default, then confirm once',()=>{
+ const source=fs.readFileSync(require.resolve('../public/js/game.js'),'utf8');
+ const db=new Map(),store={get:(k,d)=>db.get(k)??d,set:(k,v)=>db.set(k,v)};
+ const button={},dialog={style:{},querySelector:()=>({}),addEventListener(){},showModal(){this.open=true}};
+ const env={store,networkAvailable:true,online:true,latest:{host:'p1',phase:'playing'},me:'p1',room:'ABCDEF',
+  document:{createElement:tag=>tag==='button'?button:dialog,body:{append(){}}},
+  $:()=>({before(){}}),resetInput(){},sessionStorage:{getItem:()=>null},leaveRoom(){env.left++},left:0};
+ dialog.setAttribute=()=>{};
+ const seats=source.slice(source.indexOf('const resumeKey='),source.indexOf('function connect(action'));
+ vm.runInNewContext(seats+"currentKey='private-key';saveSeat('playing');",{...env});
+ vm.runInNewContext(seats+source.slice(source.indexOf('const leaveCheck='),source.indexOf('function leaveRoom()'))+
+  "this.restored=tokenFor(room);home();",env);
+ assert.equal(env.restored,'private-key');assert.equal(button.textContent,'Rejoin game · ABCDEF');
+ assert.equal(dialog.open,true);assert.equal(dialog.returnValue,'stay');
+ dialog.onclose();assert.equal(env.left,0);
+ dialog.returnValue='leave';dialog.onclose();assert.equal(env.left,1);
+});
+
+test('old browser drawing and movement work without native roundRect, at, hasOwn or findLast',()=>{
+ const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8');
+ const ctx=vm.createContext({window:{CanvasRenderingContext2D:class {moveTo(){} arcTo(){this.edges=(this.edges||0)+1} closePath(){}}}});
+ vm.runInContext('delete Array.prototype.at;delete Array.prototype.findLast;delete Object.hasOwn;',ctx);
+ vm.runInContext(html.match(/<script id="mobileSupport">([\s\S]+?)<\/script>/)[1],ctx);
+ vm.runInContext(fs.readFileSync(require.resolve('../public/js/online-motion'),'utf8'),ctx);
+ const result=vm.runInContext(`(()=>{
+  const c=new window.CanvasRenderingContext2D();c.roundRect(0,0,4,3,.1);
+  const p=new window.TankMotion.Predictor(),auth={id:'a',state:'active',x:0,y:0};
+  for(let j=0;j<5;j++)p.read({...auth,x:j*.05},{round:1,t:j*.02},{x:1,y:0},j*20,50,()=>true,true,j,j);
+  return c.edges===4&&Object.hasOwn(c,'edges')&&[1,2].at(-1)===2&&p.pose.x>0;
+ })()`,ctx);
+ assert.equal(result,true);
+});
+
+test('multi-touch movement and aim recover after interruptions at phone and tablet sizes',()=>{
+ const source=fs.readFileSync(require.resolve('../public/js/game.js'),'utf8');
+ const stick=source.slice(source.indexOf('function stick('),source.indexOf("for(let [id,k] of [['fireBtn'"));
+ for(const [w,h] of [[568,320],[667,375],[844,390],[915,412],[1024,768],[1366,1024],[390,844]]){
+  const size=Math.max(58,Math.min(h*.17,76));
+  function control(left){
+   return {firstElementChild:{style:{}},getBoundingClientRect(){return {left,top:h-size,width:size,height:size}},
+    setPointerCapture(id){this.id=id},hasPointerCapture(id){return id===this.id},releasePointerCapture(){this.id=null}};
+  }
+  const moveStick=control(0),aimStick=control(w-size);
+  const env={resetSticks:[],$:id=>({moveStick,aimStick})[id]};vm.runInNewContext(stick,env);
+  const event=(pointerId,clientX,clientY)=>({pointerId,clientX,clientY,preventDefault(){}});
+  moveStick.onpointerdown(event(1,size,h-size/2));aimStick.onpointerdown(event(2,w-size/2,h-size));
+  assert.equal(env.mv.x,1);assert.ok(Math.abs(env.pointerAim+Math.PI/2)<1e-10);
+  moveStick.onpointercancel({pointerId:1});assert.equal(env.mv.x,0);assert.equal(env.aimHeld,true);
+  aimStick.resetStick();assert.equal(env.aimHeld,false);
+  moveStick.onpointerdown(event(3,0,h-size/2));assert.equal(env.mv.x,-1);
+  moveStick.releasePointerCapture();moveStick.onpointerdown(event(4,size,h-size/2));assert.equal(env.mv.x,1);
+ }
+});
+
+test('lost first board after reconnect recovers even with heartbeats',()=>{
+ let now=0;const c=connection(()=>now);
+ c.socket.receive({type:'welcome',code:'ABCDEF',token:'test'});
+ c.socket.receive({type:'state',seq:1,state:{phase:'playing',ackInput:0}});
+ c.socket.onclose();c.open();const ws=c.socket;ws.onopen();
+ now=800;ws.receive({type:'heartbeat47'});c.checkLink();
+ assert.equal(ws.sent.at(-1).type,'resync');
+ now=3200;ws.receive({type:'heartbeat47'});c.checkLink();
+ assert.equal(ws.readyState,3);
+});
+
+test('saturated mobile uplink reconnects even when every input is blocked before sequencing',()=>{
+ let now=0;const c=connection(()=>now),ws=c.socket;
+ ws.receive({type:'welcome',code:'ABCDEF',token:'test'});ws.bufferedAmount=150000;
+ for(let seq=1;seq<=11;seq++){
+  now=seq*250;
+  ws.receive({type:'state',seq,state:{phase:'playing',ackInput:0}});
+  c.send(JSON.stringify({type:'input',input:{x:1}}));c.checkLink();
+ }
+ assert.equal(c.inputSeq,0);assert.equal(ws.readyState,3);assert.equal(c.retry,1);
+});
+
+test('ready countdown resets on unready, host cannot bypass, then five seconds of pre-round aim',()=>{
+ const run=S.start(levels,[{id:'a'},{id:'b'}],{mode:'campaign',planner36:false});
+ run.ready={a:false,b:true};const tick=n=>{for(let i=0;i<n;i++)S.tick(run,{a:{aim:1.2}})};
+ tick(360);assert.equal(run.countdown,5);assert.equal(S.confirmIntermission(run),false);
+ run.ready.b=false;tick(180);run.ready.a=true;tick(1);assert.equal(run.countdown,5);
+ run.ready.a=false;assert.equal(S.confirmIntermission(run),true);
+ tick(299);assert.equal(run.phase,'intermission');tick(1);assert.equal(run.phase,'playing');
+ assert.equal(run.countdown,5);tick(300);assert.equal(run.countdown,0);
+ assert.equal(run.game.t,0);assert.equal(run.game.tanks.find(t=>t.id==='a').aim,1.2);
+ tick(1);assert.ok(run.game.t>0);assert.equal(run.game.cfg.repair,5);
+});
+test('render resolution adapts gradually and steady updates use a shorter buffer',()=>{
+ const b=new Motion.FrameBudget(),m=new Motion.Buffer();
+ for(let i=0;i<90;i++)b.sample(1/30,true);
+ assert.equal(b.fps,30);assert.equal(b.scale,.75);
+ for(let i=0;i<480;i++)b.sample(1/60,true);
+ assert.equal(b.scale,1);
+ for(let i=0;i<15;i++)m.push({round:1,t:i*.05,tanks:[],shots:[]},i*50);
+ assert.equal(m.delay,.055);m.push({round:1,t:.75,tanks:[],shots:[]},820);
+ assert.equal(m.delay,.075);
 });

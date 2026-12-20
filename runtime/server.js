@@ -15,7 +15,7 @@ function createService(options={}){
   const members=r=>[...r.members.values()];
   const memberPlayers=r=>members(r).map(m=>({...m.profile,id:m.id,connected:!!m.connection?.response&&!m.connection.response.destroyed}));
   const sendAll=(r,m)=>members(r).forEach(p=>emit(p.connection,m));
-  const lobbyPacket=r=>({type:'lobby',host:r.host,cfg:r.cfg,ready:r.run?.ready||r.ready,players:E.rosterFor(memberPlayers(r),r.cfg)});
+  const lobbyPacket=r=>({type:'lobby',...P.metadata(r,members(r)),cfg:r.cfg,ready:r.run?.ready||r.ready,players:E.rosterFor(memberPlayers(r),r.cfg)});
   function broadcastLobby(r){sendAll(r,lobbyPacket(r))}
   function stateFor(r,p){const v={...S.state(r.run,p.id),...I.details(r,p,members(r)),...P.metadata(r,members(r))};v.players=v.players.map(q=>({...q,connected:q.ai?true:!!r.members.get(q.id)?.connection?.response}));return v}
   function sendState(r){if(!r.run)return;for(const p of members(r))emit(p.connection,{type:'state',state:stateFor(r,p)})}
@@ -32,16 +32,10 @@ function createService(options={}){
     }else if(body.type==='join'){
       r=rooms.get(str(body.code,12).toUpperCase());if(!r)throw Error('Lobby code not found or expired.');
       p=members(r).find(q=>q.token===body.token);
-      if(!p&&r.run&&(r.run.phase!=='intermission'||r.run.complete))throw Error('Match already started. Join during intermission. Existing players can reconnect.');
-      if(!p&&r.members.size>=r.cfg.maxPlayers)throw Error('Lobby is full.');
+      if(!p&&body.resumeOnly)throw Error('Saved seat unavailable. Check the lobby code.');
+      if(!p&&((r.run&&(r.run.phase!=='intermission'||r.run.complete))||r.members.size>=r.cfg.maxPlayers))throw Error(r.run&&(r.run.phase!=='intermission'||r.run.complete)?'Match already started. Join during intermission. Existing players can reconnect.':'Lobby is full.');
     }else throw Error('Invalid connection request.');
-    if(!p){p={id:'p-'+random(9),token:random(),profile:cleanProfile(body.profile),input:{},inputAt:0};r.members.set(p.id,p);r.ready[p.id]=true;if(!r.host)r.host=p.id;
-      if(r.run){
-        r.run.players.push({...p.profile,id:p.id,connected:true});
-        r.run.ready[p.id]=true;
-        r.run.countdown=10;
-        r.run.armor[p.id]={value:2,max:E.MAX_PLAYER_ARMOR};
-      }}
+    if(!p){p={id:'p-'+random(9),token:random(),profile:cleanProfile(body.profile),input:{},inputAt:0};r.members.set(p.id,p);r.ready[p.id]=true;P.admit(r,p);if(!r.host)r.creatorId=r.host=p.id;}
     closeConnection(p.connection,false);
     const c={id:random(),room:r,player:p,response:null,created:clock(),lastMessage:clock(),budget:100,budgetTime:clock()};p.connection=c;connections.set(c.id,c);r.lastActive=clock();return {connection:c.id};
   }
@@ -52,7 +46,7 @@ function createService(options={}){
     res.write('retry: 1000\n\n');
     emit(c,{type:'welcome',id:c.player.id,code:c.room.code,token:c.player.token});broadcastLobby(c.room);
     for(const m of c.room.chat)emit(c,m);if(c.room.run)emit(c,{type:'state',state:stateFor(c.room,c.player)});
-    res.on('close',()=>{if(c.response!==res)return;c.response=null;c.player.input={};c.player.inputAt=0;if(c.room.run?.phase==='intermission'){c.room.run.ready[c.player.id]=true;c.room.run.countdown=10}else if(!c.room.run)c.room.ready[c.player.id]=true;broadcastLobby(c.room)});
+    res.on('close',()=>{if(c.response!==res)return;c.response=null;c.player.input={};c.player.inputAt=0;if(c.room.run?.phase==='intermission'){c.room.run.ready[c.player.id]=true;c.room.run.countdown=5}else if(!c.room.run)c.room.ready[c.player.id]=true;broadcastLobby(c.room)});
   }
   function handle(c,m){
     const r=c.room,p=c.player,run=r.run,host=p.id===r.host,now=clock();
@@ -63,14 +57,15 @@ function createService(options={}){
     const deny=()=>{throw Error('Only the host can perform that action.')};
     switch(m.type){
       case 'role': case 'prepare': case 'dismiss': I.handle(r,p,m,members(r),q=>!!q.connection?.response,deny);sendState(r);break;
- case 'pause': if(!host&&!p.coHost)deny();if(P.pauseRoom(r,members(r),true))sendState(r);break;
+ case 'coHost': P.assign(r,members(r),p,m);if(run)sendState(r);else broadcastLobby(r);break;
+      case 'pause': if(!host&&!p.coHost)deny();if(P.pauseRoom(r,members(r),true,p))sendState(r);break;
       case 'resume': if(!host&&!p.coHost)deny();if(P.pauseRoom(r,members(r),false))sendState(r);break;
       case 'input': if(run?.phase==='playing'&&!r.paused){p.input=cleanInput(m.input);p.inputAt=now;}break;
-      case 'ready': if(!run||run.phase==='intermission'){const ready=run?.ready||r.ready;ready[p.id]=m.value===true;if(run){run.countdown=10;sendState(r)}else broadcastLobby(r)}break;
-      case 'start': if(!host)deny();if(run)break;if(!allReady(r))throw Error('Everyone must be ready before starting.');r.run=S.start(campaign,memberPlayers(r),r.cfg,null);r.run.ready={};S.launch(r.run);sendState(r);break;
-      case 'skip': if(!host)deny();if(!r.paused&&run?.phase==='intermission'&&allReady(r)){run.checkpointReminder=false;run.intelReminder=false;S.launch(run);sendState(r)}break;
+      case 'ready': if(!run||run.phase==='intermission'){const ready=run?.ready||r.ready;ready[p.id]=m.value===true;if(run){run.countdown=5;sendState(r)}else broadcastLobby(r)}break;
+      case 'start': if(!host)deny();if(run)break;if(!allReady(r))throw Error('Everyone must be ready before starting.');r.run=S.start(campaign,memberPlayers(r),r.cfg,null);r.run.onlineMatch=true;r.run.ready={};S.launch(r.run);sendState(r);break;
+      case 'skip': if(!host)deny();if(!r.paused&&run?.phase==='intermission'&&allReady(r)){S.confirmIntermission(run);sendState(r)}break;
       case 'checkpoint': if(!host)deny();if(run?.phase==='intermission'&&S.setCheckpoint(run))sendState(r);break;
-      case 'skipBonus': if(!host)deny();if(!r.paused&&run&&S.skipBonus(run)){run.ready={};for(const q of members(r))if(!q.connection?.response)run.ready[q.id]=true;sendState(r)}break;
+      case 'skipBonus': if(!host)deny();if(!r.paused&&run&&S.skipBonus(run)){run.ready=Object.fromEntries(members(r).map(q=>[q.id,true]));sendState(r)}break;
       case 'chat': {let text=str(m.text,240);if(!text)break;let chat={type:'chat',name:p.profile.name,text};r.chat.push(chat);if(r.chat.length>30)r.chat.shift();sendAll(r,chat);break;}
       case 'ping': if(!r.paused&&run?.phase==='playing'){const t=run.game.tanks.find(t=>t.id===p.id);if(t){const v=E.view(run.game,p.id),msg={type:'ping',name:p.profile.name,x:clamp(m.x,0,v.w,0),y:clamp(m.y,0,v.h,0)};for(const q of members(r)){let qt=run.game.tanks.find(t=>t.id===q.id);if(q.id!==p.id&&qt?.team===t.team&&Math.floor(qt.x/run.game.floorStride)===Math.floor(t.x/run.game.floorStride))emit(q.connection,msg)}}}break;
       default: throw Error('Unsupported command in this beta.');
@@ -91,7 +86,7 @@ function createService(options={}){
       if(!r.paused)S.tick(run,inputs);
       if(run.countdown<=0||run.phase!=='playing')r.resuming=false;
       // Set host and guests Not Ready for the bonus decision or after a battle. Normal rounds keep existing timed readiness.
-      if(tickCount%3===0)sendState(r);
+      if(tickCount%(run.countdown>0||r.paused?12:3)===0)sendState(r);
     }
     tickCount++;
   }

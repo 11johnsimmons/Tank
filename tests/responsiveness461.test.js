@@ -23,7 +23,7 @@ test('short click fires exactly once, pause cancels queued triggers, intermissio
  const code=h.packets[0].code,id=h.packets[0].id;let seq=0;
  const poll=async(messages=[],input={})=>{now+=180;return svc.poll({connection:h.connection,actions:messages.map(message=>({id:++seq,message})),input})};
  const data=async()=>await store.get(code);
- await poll([{type:'ready',value:false},{type:'start'}]);for(let n=0;n<18;n++)await poll();
+ await poll([{type:'ready',value:false},{type:'start'}]);for(let n=0;n<30;n++)await poll();
  let {room}=await data();assert.equal(room.run.countdown,0);const before=room.run.game.tanks.find(t=>t.id===id).stats.shots;
  await poll([{type:'trigger',kind:'fire',input:{aim:0}}]);await poll();await poll();
  ({room}=await data());assert.equal(room.run.game.tanks.find(t=>t.id===id).stats.shots,before+1);

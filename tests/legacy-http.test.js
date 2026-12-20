@@ -29,7 +29,7 @@ test('two real HTTP clients create/join, ready, chat, authoritative simulation, 
    assert.equal(av.phase,'playing');assert.equal(av.view.own,a.welcome.id);assert.equal(bv.view.own,b.welcome.id);
    const room=svc.rooms.get(a.welcome.code),run=room.run;
    assert.equal(run.game.tanks.filter(t=>t.companion).length,1);
-   for(let i=0;i<190;i++)svc.step();
+   for(let i=0;i<310;i++)svc.step();
    assert.equal(run.countdown,0);
    const t=run.game.tanks.find(t=>t.id===b.welcome.id),x=t.x,y=t.y;
    assert.equal((await b.send({type:'input',input:{x:0,y:1,aim:0,fire:true}})).status,200);

@@ -97,7 +97,7 @@ test('one room, 16 connections, three relays, input acknowledgments, pause, resy
  const item=hubs[0].rooms.get(code),game=item.r.run.game;
  assert.equal(game.tanks.length,16);assert.equal(hubs.reduce((a,h)=>a+h.rooms.size,0),1);
  async function tick(ms=50){now+=ms;for(const h of hubs)h.step();await drain()}
- for(let i=1;i<=60;i++)await tick();
+ for(let i=1;i<=100;i++)await tick();
  const start=game.tanks.map(t=>[t.x,t.y]);
  for(let seq=1;seq<=20;seq++){
   for(const s of sockets)s.emitPacket({type:'input',seq,input:{x:seq<=10?1:-1,y:.25,aim:seq*.05,fire:seq===10}});
@@ -117,7 +117,7 @@ test('one room, 16 connections, three relays, input acknowledgments, pause, resy
  const old=sockets[15];old.close();await drain();
  const next=new Socket();hubs[1].attach(next);next.emitPacket({type:'join',wire:48,code,token:old.welcome.token});await drain();
  assert.equal(next.state.view.own,old.welcome.id);assert.equal(next.state.onlinePaused,true);
- host.action(4,'resume');await drain();assert.equal(next.state.countdown,3);
+ host.action(4,'resume');await drain();assert.equal(next.state.countdown,5);
 });
 test('compare application payloads for the same 16 moving and firing players over 120 snapshots',()=>{
  const run=S.start(levels,roster(16),cleanConfig({mode:'team',visibility:'full',maxPlayers:16}));
@@ -136,4 +136,41 @@ test('compare application payloads for the same 16 moving and firing players ove
  }
  console.log(JSON.stringify({mode:'team',visibility:'full',snapshots:120,recipientCount:1,oldBytes,newBytes}));
  assert.ok(newBytes<oldBytes*.35);
+});
+
+for(const count of [3,8,16])test('moving clients with blocked socket and lost relay delta, '+count+' players',async t=>{
+ let now=100000;const clock=()=>now,bus=memoryBus(clock);
+ const owner=createHub(bus,{clock,manual:true}),relay=createHub(bus,{clock,manual:true});
+ await Promise.all([owner.start(),relay.start()]);t.after(()=>Promise.all([owner.close(),relay.close()]));
+ const clients=roster(count).map((_,j)=>{const s=new Socket();(j%2?relay:owner).attach(s);return s});
+ const [h,guest,slow]=clients;
+ h.emitPacket({type:'create',wire:48,cfg:{mode:count===16?'team':'campaign',visibility:'shared',maxPlayers:count}});
+ await drain();const code=h.welcome.code;
+ for(const c of clients.slice(1))c.emitPacket({type:'join',wire:48,code});
+ await drain();for(const c of clients)c.action(1,'ready',false);await drain();h.action(2,'start');await drain();
+ const r=owner.rooms.get(code).r;r.run.countdown=0;
+ let lost=false,requested=false;
+ const receive=guest.send.bind(guest);
+ guest.send=raw=>{
+  const p=JSON.parse(raw);
+  if(p.type==='delta'&&now>=101000&&!lost){lost=true;return}
+  if(p.type==='delta'&&p.base!==guest.seq){requested=true;guest.emitPacket({type:'resync'});return}
+  receive(raw);
+ };
+ const ms=[];
+ for(let seq=1;seq<=120;seq++){
+  now+=50;slow.bufferedAmount=seq>=45&&seq<61?64000:0;
+  for(const [j,c] of clients.entries())c.emitPacket({type:'input',seq,input:{x:Math.sin(seq/12+j),y:Math.cos(seq/12+j),aim:seq*.1+j,fire:seq%15===0}});
+  await drain();const start=performance.now();owner.step();relay.step();await drain();ms.push(performance.now()-start);
+  assert.equal(h.state.ackInput,seq);
+  if(seq===59)assert.equal(slow.state.ackInput,44);
+  if(seq>=61)for(const c of clients)assert.equal(c.state.ackInput,seq);
+ }
+ assert.ok(lost&&requested);
+ for(const c of clients){
+  const p=r.members.find(p=>p.id===c.welcome.id);
+  assert.deepEqual(c.state,Wire.snapshot({...R.state(r,p,now).state,ackInput:120}));
+ }
+ ms.sort((a,b)=>a-b);
+ console.log({players:count,serverStepP95ms:ms[113].toFixed(2),maxMs:ms.at(-1).toFixed(2)});
 });

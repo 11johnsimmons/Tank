@@ -22,6 +22,8 @@ test('join in intermission, ready, reconnect, launch',()=>{
  assert.equal(run.players.length,2);
  R.apply(r,p,{type:'ready',value:false},4);
  R.apply(r,host,{type:'skip'},4);
+ assert.equal(run.phase,'intermission');
+ for(let i=0;i<300;i++)S.tick(run,{});
  assert.equal(run.phase,'playing');
  assert.equal(run.game.tanks.filter(t=>t.type==='player').length,3);
  assert.ok(run.game.tanks.some(t=>t.id===p.id));

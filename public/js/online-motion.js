@@ -22,12 +22,16 @@
   return result;
  }
  class Buffer{
-  reset(){this.history=[];this.to=null;this.at=0;this.presentT=-Infinity;this.readAt=null;}
+  reset(){this.history=[];this.to=null;this.at=0;this.presentT=-Infinity;this.readAt=null;this.delay=.075;this.stable=0;}
   constructor(){this.reset();}
   push(view,now,frozen=false){
    if(!view){this.reset();return;}
    const last=this.to;
    if(frozen||!compatible(last,view)||view.t<=last.t){this.history=[view];this.to=view;this.at=now;this.presentT=view.t;this.readAt=null;return;}
+   // Reserve less interpolation time when packets are regularly spaced.
+   const gap=now-this.at;
+   if(gap>68||gap<32){this.stable=0;this.delay=.075}
+   else if(++this.stable>=10)this.delay=.055;
    this.to=view;this.at=now;this.history.push(view);if(this.history.length>12)this.history.shift();
   }
   read(now){
@@ -35,7 +39,7 @@
    const a=this.history;
    if(a.length<2)return this.to;
    // Move the render clock steadily through uneven packet arrivals.
-   const ideal=Math.min(this.to.t,this.to.t+Math.max(0,now-this.at)/1000-.075);
+   const ideal=Math.min(this.to.t,this.to.t+Math.max(0,now-this.at)/1000-this.delay);
    let target=ideal;
    if(this.readAt!=null){
     const dt=Math.max(0,now-this.readAt)/1000,expected=this.presentT+dt;
@@ -89,7 +93,7 @@
     return {...auth,aim:Number.isFinite(input.aim)?input.aim:auth.aim};
    }
    const dt=clamp((now-this.at)/1000,0,.05);this.at=now;
-   const previous=this.history.at(-1);
+   const previous=this.history[this.history.length-1];
    if(!previous||previous.x!==input.x||previous.y!==input.y||previous.seq!==seq)this.history.push({x:input.x||0,y:input.y||0,at:now,seq});
    while(this.history.length>1&&this.history[1].at<now-350)this.history.shift();
    this.pose=walk(this.pose,input,dt,canMove);
@@ -101,7 +105,8 @@
     // The tick reflects controls sent one full trip ago, plus any time
     // between packet receipt and drawing. Replaying half that led to pullback.
     const from=clamp(Math.min(receivedAt-clamp(rtt??50,0,200),pending?.at??now),Math.max(now-250,this.history[0].at),now);
-    let target={...auth},t=from,held=this.history.findLast(h=>h.at<=from)||this.history[0]||input;
+    let target={...auth},t=from,held=this.history[0]||input;
+    for(let j=this.history.length-1;j>=0;j--)if(this.history[j].at<=from){held=this.history[j];break}
     for(const h of this.history){if(h.at<=from)continue;target=walk(target,held,(h.at-t)/1000,canMove);held=h;t=h.at;}
     target=walk(target,held,(now-t)/1000,canMove);
     const dx=target.x-this.pose.x,dy=target.y-this.pose.y;
@@ -154,5 +159,21 @@
    return shots;
   }
  }
- return {Buffer,Predictor,LocalFire,walk,blend,localTank};
+ // Reduce the number of pixels painted under sustained load. This never
+ // changes world coordinates, controls, the simulation, or server visibility.
+ class FrameBudget{
+  constructor(){this.scale=1.5;this.fps=0;this.seconds=0;this.frames=0;this.fast=0;}
+  sample(dt,playing){
+   if(!playing){this.seconds=this.frames=this.fast=this.fps=0;return}
+   if(!(dt>0))return;
+   this.frames++;this.seconds+=dt;
+   if(this.seconds<.999)return;
+   this.fps=Math.round(this.frames/this.seconds);
+   this.seconds=this.frames=0;
+   this.fast=this.fps>=57?this.fast+1:0;
+   if(this.fps<45)this.scale=Math.max(.75,this.scale-.25);
+   else if(this.fast>=8){this.scale=Math.min(1.5,this.scale+.25);this.fast=0}
+  }
+ }
+ return {Buffer,Predictor,LocalFire,walk,blend,localTank,FrameBudget};
 });

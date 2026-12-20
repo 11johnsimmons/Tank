@@ -3,12 +3,12 @@ window.TankConnection=class {
  constructor(){this.readyState=0;this.closed=false;this.edgeTriggers=true;this.realtime=true;this.errors=0;this.latency=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;this.lastInputAt=0;this.retry=0;this.seq=0;
   this.resume=()=>{
    if(this.closed||!this.join||globalThis.document?.hidden)return;
-   if(this.readyState===1&&this.socket.readyState===WebSocket.OPEN&&performance.now()-this.lastPacketAt<2500){
+   if(this.readyState===1&&this.socket?.readyState===WebSocket.OPEN&&performance.now()-this.lastPacketAt<2500){
     this.resync();this.ping();return;
    }
-   if(this.socket.readyState===WebSocket.CONNECTING)return;
+   if(this.socket?.readyState===WebSocket.CONNECTING)return;
    clearTimeout(this.reconnectTimer);clearTimeout(this.timeout);clearInterval(this.timer);
-   const old=this.socket;this.socket=null;old.close();
+   const old=this.socket;this.socket=null;old?.close();
    this.retry=0;this.onreconnecting?.();this.open();
   };
   this.lifecycle=on=>{
@@ -25,7 +25,7 @@ window.TankConnection=class {
   ws.onopen=()=>{
    clearTimeout(this.timeout);if(this.closed||this.socket!==ws)return;
    this.readyState=1;this.seq=0;this.state=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;
-   this.lastStateAt=this.lastPacketAt=performance.now();this.resyncAt=null;this.stalled=false;
+   this.bufferSince=null;this.awaitingBoard=!!this.stateBeforeDisconnect;this.lastAck=0;this.ackAt=this.lastStateAt=this.lastPacketAt=performance.now();this.resyncAt=null;this.stalled=false;
    if(this.join)this.raw(this.join);else this.onopen?.();
    this.ping();clearInterval(this.timer);this.timer=setInterval(()=>this.checkLink(),250);this.lastPing=performance.now();
   };
@@ -35,20 +35,26 @@ window.TankConnection=class {
    if(m.type==='pong47'){const sample=performance.now()-m.at;if(sample>=0&&sample<10000)this.latency=this.latency==null?sample:this.latency*.75+sample*.25;return}
    if(m.type==='heartbeat47')return;
    if(m.type==='ack'){this.actions=this.actions.filter(a=>a.id>m.id);this.flushActions();return}
-   if(m.type==='welcome'){const rejoining=!!this.join?.token;this.join={type:'join',wire:48,code:m.code,token:m.token,profile:this.profile};this.retry=0;this.errors=0;if(rejoining)this.onreconnected?.();}
+   if(m.type==='welcome'){if(this.requestedSeat)this.awaitingBoard=true;const rejoining=!!this.join?.token;this.join={type:'join',wire:48,code:m.code,token:m.token,profile:this.profile};this.retry=0;this.errors=0;if(rejoining)this.onreconnected?.();}
    if((m.type==='state'||m.type==='delta')&&Number.isSafeInteger(m.seq)&&m.seq<=this.seq)return;
-   if(m.type==='state'){this.seq=m.seq;this.state=m.state;}
+   if(m.type==='state'){this.awaitingBoard=false;this.stateBeforeDisconnect=true;this.seq=m.seq;this.state=m.state;}
    if(m.type==='delta'){
     if(!this.state||m.base!==this.seq){this.resync();return;}
     try{this.state=TankWire.apply(this.state,m.patch)}catch{this.resync();return}
     this.seq=m.seq;m={type:'state',state:this.state};
    }
-   if(m.type==='state'){this.lastStateAt=this.lastPacketAt;this.stalled=false;}
+   if(m.type==='state'){
+    if(m.state.ackInput!==this.lastAck||m.state.onlinePaused||m.state.phase!=='playing'){
+     this.lastAck=m.state.ackInput;this.ackAt=this.lastPacketAt;
+    }
+    this.lastStateAt=this.lastPacketAt;this.stalled=false;}
    this.onmessage?.({packet:m,get data(){return JSON.stringify(m)}});
   };
   ws.onerror=()=>{};
-  ws.onclose=()=>{
+  ws.onclose=event=>{
    if(this.closed||this.socket!==ws)return;clearTimeout(this.timeout);clearInterval(this.timer);this.readyState=0;this.errors++;
+   this.socket=null;
+   if(event?.code===4001){this.lifecycle(false);this.readyState=3;this.onclose?.('This tank is now active in another tab.');return}
    if(this.join&&this.retry<12){this.onreconnecting?.();this.reconnectTimer=setTimeout(()=>this.open(),Math.min(3000,350*2**Math.min(3,this.retry++)));}
    else{this.lifecycle(false);this.readyState=3;this.onerror?.();this.onclose?.();}
   };
@@ -65,22 +71,37 @@ window.TankConnection=class {
   const now=performance.now(),age=now-this.lastStateAt;
   // Pongs alone do not mean that the simulation stream is healthy.
   const playing=this.state?.phase==='playing'&&!this.state.onlinePaused;
-  this.stalled=playing&&age>350;
-  if(playing&&age>200)this.resync();
-  if(now-this.lastPacketAt>5500||(playing&&age>2800)){this.socket.close();return}
+  // A lost resume response or a missing round transition can leave pongs
+  // arriving without any usable board. Request a full baseline in that case.
+  if((this.awaitingBoard&&age>600)||(this.state&&!playing&&age>6000))this.resync();
+  // A healthy downlink can hide a stalled input path for one player.
+  const waiting=playing&&Number.isInteger(this.lastAck)&&this.inputSeq>this.lastAck;
+  if(!waiting)this.ackAt=now;
+  // A full outbound buffer can reject all samples before a sequence is assigned.
+  if(playing&&this.socket.bufferedAmount>=128*1024)this.bufferSince??=now;
+  else this.bufferSince=null;
+  const inputAge=Math.max(now-this.ackAt,this.bufferSince===null?0:now-this.bufferSince);
+  this.stalled=playing&&(age>350||inputAge>850);
+  if(this.stalled||(playing&&age>200))this.resync();
+  if(now-this.lastPacketAt>5500||(this.awaitingBoard&&age>3000)||(this.state&&!playing&&age>10500)||(playing&&(age>1800||inputAge>2200))){
+   const old=this.socket;
+   old?.close();
+   // Mobile networks can leave the socket closing indefinitely.
+   if(this.socket===old&&this.readyState===1)old.onclose();
+   return;
+  }
   if(now-this.lastPing>=1000){this.lastPing=now;this.ping()}
   this.flushActions();
  }
  ping(){this.raw({type:'ping47',at:performance.now()})}
  send(raw){
   if(this.closed)return;const m=JSON.parse(raw);
-  if(m.type==='create'||m.type==='join'){this.profile=m.profile;this.raw({...m,wire:48});return}
+  if(m.type==='create'||m.type==='join'){this.requestedSeat=!!m.resumeOnly;this.profile=m.profile;this.raw({...m,wire:48});return}
   if(m.type==='input'){
    const now=performance.now(),encoded=JSON.stringify(m.input);
    // Do not queue stale samples. A stationary pointer/input only needs a keepalive.
    if(encoded===this.lastInput&&now-this.lastInputAt<120)return;
    const seq=this.inputSeq+1;
-   if(this.socket?.bufferedAmount>4096)return;
    if(this.raw({type:'input',seq,input:m.input})){this.inputSeq=seq;this.lastInput=encoded;this.lastInputAt=now;}return;
   }
   if(this.actions.length>=32)return;

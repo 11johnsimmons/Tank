@@ -12,7 +12,7 @@ test('two independent server instances share one room and authorize all actions'
  now+=100;r=await poll(a,host,[{id:2,message:{type:'start'}}]);assert.equal(r.phase,'playing');assert.ok(r.packets.some(x=>x.type==='chat'&&x.text==='Ready'));
  let data=await storage.get(hw.code);assert.equal(data.room.run.game.tanks.filter(t=>t.companion).length,1);assert.equal(data.room.run.levels,undefined);
  // Poll both API instances at the same time to force a storage CAS retry.
- for(let i=0;i<21;i++){now+=180;await Promise.all([poll(a,host,[],{aim:0}),poll(b,guest,[],{aim:0})])}
+ for(let i=0;i<32;i++){now+=180;await Promise.all([poll(a,host,[],{aim:0}),poll(b,guest,[],{aim:0})])}
  data=await storage.get(hw.code);let g=data.room.run.game,old=g.tanks.find(x=>x.id===gw.id);assert.equal(data.room.run.countdown,0);
  for(let i=0;i<4;i++){now+=180;await Promise.all([poll(a,host,[],{aim:0}),poll(b,guest,[],{x:0,y:1,aim:0,fire:true})])}
  data=await storage.get(hw.code);let t=data.room.run.game.tanks.find(x=>x.id===gw.id);assert.ok(Math.hypot(t.x-old.x,t.y-old.y)>.05);assert.ok(t.stats.shots>0);
@@ -44,7 +44,7 @@ test('all supported modes survive cross-instance JSON persistence',async()=>{
  const guest=await b.connect({type:'join',code:host.packets[0].code,profile:{name:'Bravo'}},'ip2');
  now+=180;await Promise.all([a.poll({connection:host.connection,actions:[{id:1,message:{type:'ready',value:false}}]}),b.poll({connection:guest.connection,actions:[{id:1,message:{type:'ready',value:false}}]})]);
  now+=180;await a.poll({connection:host.connection,actions:[{id:2,message:{type:'start'}}]});
- for(let i=0;i<20;i++){now+=180;await a.poll({connection:host.connection,input:{x:0,y:0,aim:0}})}
+ for(let i=0;i<32;i++){now+=180;await a.poll({connection:host.connection,input:{x:0,y:0,aim:0}})}
  const game=(await store.get(host.packets[0].code)).room.run.game;
  assert.ok(game.t>0);assert.ok(game.tanks.some(t=>t.id===guest.packets[0].id));
  const bytes=Buffer.byteLength(pack((await store.get(host.packets[0].code)).room));assert.ok(bytes<250000);console.log(mode,'compressed room bytes',bytes);
