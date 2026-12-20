@@ -17,15 +17,14 @@ window.TankConnection=class {
    if(m.type==='pong47'){const sample=performance.now()-m.at;if(sample>=0&&sample<10000)this.latency=this.latency==null?sample:this.latency*.75+sample*.25;return}
    if(m.type==='heartbeat47')return;
    if(m.type==='ack'){this.actions=this.actions.filter(a=>a.id>m.id);this.flushActions();return}
-   if(m.type==='welcome'){const rejoining=!!this.join?.token;this.join={type:'join',code:m.code,token:m.token,profile:this.profile};this.retry=0;this.errors=0;if(rejoining)this.onreconnected?.();}
+   if(m.type==='welcome'){const rejoining=!!this.join?.token;this.join={type:'join',wire:48,code:m.code,token:m.token,profile:this.profile};this.retry=0;this.errors=0;if(rejoining)this.onreconnected?.();}
    if(m.type==='state'){this.seq=m.seq;this.state=m.state;}
    if(m.type==='delta'){
     if(!this.state||m.base!==this.seq){if(!this.resyncAt||performance.now()-this.resyncAt>250){this.resyncAt=performance.now();this.raw({type:'resync'})}return;}
-    const {viewDelta,...fields}=m.patch;
-    this.state={...this.state,...fields};if(viewDelta)this.state.view={...this.state.view,...viewDelta};
+    this.state=TankWire.apply(this.state,m.patch);
     this.seq=m.seq;m={type:'state',state:this.state};
    }
-   this.onmessage?.({data:JSON.stringify(m)});
+   this.onmessage?.({packet:m,get data(){return JSON.stringify(m)}});
   };
   ws.onerror=()=>{};
   ws.onclose=()=>{
@@ -38,7 +37,7 @@ window.TankConnection=class {
  ping(){this.raw({type:'ping47',at:performance.now()})}
  send(raw){
   if(this.closed)return;const m=JSON.parse(raw);
-  if(m.type==='create'||m.type==='join'){this.profile=m.profile;this.raw(m);return}
+  if(m.type==='create'||m.type==='join'){this.profile=m.profile;this.raw({...m,wire:48});return}
   if(m.type==='input'){
    const now=performance.now(),encoded=JSON.stringify(m.input);
    // Do not queue stale samples. A stationary pointer/input only needs a keepalive.

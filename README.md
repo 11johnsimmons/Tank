@@ -1,6 +1,12 @@
-# My Tank — v47 online beta
+# My Tank — v48 online beta
 
 The existing tabletop tank game, not a remake. The browser UI, campaign/classic maps, AI and session rules are retained from the v45.1 build (based on v44.2). The browser and Node server now share the canonical engine and map source files. Original music tracks are individual binary assets; the build checks their SHA-256 hashes.
+
+## Update 48
+
+Team Battle and Free-for-All support up to 16 slots in one private lobby. Campaign and Classic stay at 8. Choose the mode and lobby capacity before hosting. A match with 9–16 competitive tanks uses a larger, symmetric board with separate spawns. Human players take priority over optional AI as the lobby fills.
+
+The browser requests compact changes for moving entities. Full snapshots recover gaps and refresh periodically. See [the capacity notes](docs/scaling.md) for tests, measurements and limitations.
 
 ## Update 47
 
@@ -48,6 +54,6 @@ The offline solo mode can operate in the browser without the multiplayer databas
 | `tests/` | Automated regression and multi-room checks |
 | `docs/scaling.md` | Capacity model and deployment acceptance criteria |
 
-This beta supports up to eight players per lobby (including any configured AI slots), with many independent room keys. Online supports Campaign, Classic, Team Battle and FFA; Survival, Custom, collaborative Intelligence Reports, advanced orders and permanent multiplayer campaign saves are not fully implemented online. Solo/local behavior has additional features. Do not claim hosted capacity before the live tests.
+Room capacity includes AI slots. Each lobby uses its own room key. Online supports Campaign, Classic, Team Battle and FFA; Survival, Custom, collaborative Intelligence Reports, advanced orders and permanent multiplayer campaign saves are not fully implemented online. Solo/local behavior has additional features. Do not claim hosted capacity before the live tests.
 
 Original v44.2 standalone HTML and v45.0/v45.1 archives are retained separately as historical backups. The current source is intended to be the single GitHub source of truth. No paid service is created by this source alone.

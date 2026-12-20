@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Tank | Private room test</title>
+<style>
+body{max-width:48em;margin:8vh auto;padding:20px;font:17px/1.5 system-ui;background:#f7f4eb;color:#203b33}
+button{background:#203b33;color:white;padding:.8rem 1rem;font:inherit;border:0;border-radius:8px;cursor:pointer}
+button:disabled{opacity:.55}pre{white-space:pre-wrap;font:15px/1.8 monospace}
+</style>
+<h1>Private room test</h1>
+<p>Run one short Team Battle with 16 simulated players on this preview. The test opens real sockets, starts a round, checks movement and host pause, then closes the room.</p>
+<button id="run">Start test</button>
+<pre id="log" aria-live="polite"></pre>
+<script src="/generated/wire.js"></script><script src="/connection.js"></script>
+<script>
+'use strict';
+const log=line=>document.querySelector('#log').textContent+=line+'\n';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+document.querySelector('#run').onclick=async function(){
+ this.disabled=true;
+ const clients=[];
+ let failure,interval;
+ const count=fn=>clients.filter(fn).length;
+ const until=async(label,test,timeout=12000)=>{
+  const end=performance.now()+timeout;
+  while(!test()){
+   if(failure)throw Error(failure);
+   if(performance.now()>end)throw Error('Timed out during '+label);
+   await sleep(40);
+  }
+ };
+ const send=(c,m)=>c.send(JSON.stringify(m));
+ function open(i,code){
+  const c=new TankConnection();clients.push(c);c.frames=0;
+  c.onopen=()=>send(c,{type:i?'join':'create',code,cfg:{mode:'team',maxPlayers:16,visibility:'shared'},profile:{name:'Test '+(i+1)}});
+  c.onerror=()=>{failure='Socket failed for player '+(i+1)};
+  c.onreconnecting=()=>{failure='Unexpected disconnect for player '+(i+1)};
+  c.onmessage=({packet:m})=>{
+   if(m.type==='welcome')c.welcome=m;
+   if(m.type==='error')failure='Player '+(i+1)+': '+m.message;
+   if(m.type==='lobby')c.lobby=m;
+   if(m.type==='state'){
+    const v=m.state.view,t=v?.tanks.find(t=>t.id===c.welcome.id);
+    if(!t||v.own!==c.welcome.id||m.state.players.length!==16)failure='Missing tank or incorrect recipient';
+    else{
+     if(!c.start)c.start=t;
+     if(Math.hypot(t.x-c.start.x,t.y-c.start.y)>.12)c.moved=true;
+     if(v.t>0&&!m.state.onlinePaused)c.frames++;
+     if(v.shots.length)c.sawShot=true;
+    }
+   }
+  };
+  return c;
+ }
+ try{
+  log('Creating private room…');
+  const host=open(0);await until('create',()=>host.welcome);
+  for(let i=1;i<16;i++)open(i,host.welcome.code);
+  await until('join',()=>count(c=>c.welcome)===16&&host.lobby?.players.filter(p=>!p.ai).length===16);
+  if(new Set(clients.map(c=>c.welcome.id)).size!==16)throw Error('Duplicate IDs');
+  log('16 distinct players joined one lobby.');
+  for(const c of clients)send(c,{type:'ready',value:false});
+  await until('ready',()=>Object.keys(host.lobby.ready).length===16&&!Object.values(host.lobby.ready).some(Boolean));
+  send(host,{type:'start'});
+  await until('countdown',()=>clients.every(c=>c.state?.countdown===0));
+  if(new Set(clients.map(c=>c.start.x+','+c.start.y)).size!==16)throw Error('Overlapping tanks');
+  log('All 16 received their own tank and finished the countdown.');
+  const started=performance.now();
+  let frame=0;
+  interval=setInterval(()=>{
+   frame++;
+   for(const c of clients)send(c,{type:'input',input:{x:c.start.x<16?1:-1,y:0,aim:c.start.aim+Math.sin(frame/7)*.15,fire:frame>6&&frame<=10}});
+  },50);
+  await sleep(1200);
+  clearInterval(interval);
+  for(const c of clients)send(c,{type:'input',input:{x:0,y:0,fire:false}});
+  await until('movement',()=>clients.every(c=>c.moved&&c.state.ackInput>0)&&clients.some(c=>c.sawShot),5000);
+  log('All 16 moved and received input acknowledgments. Shots visible.');
+  log('Active updates per client ranged from '+Math.min(...clients.map(c=>c.frames))+' to '+Math.max(...clients.map(c=>c.frames))+' over about '+((performance.now()-started)/1000).toFixed(1)+' s.');
+  send(host,{type:'pause'});
+  await until('pause',()=>clients.every(c=>c.state?.onlinePaused));
+  const at=host.state.view.t;await sleep(500);
+  if(!clients.every(c=>c.state.view.t===at&&c.state.onlinePaused))throw Error('Pause diverged');
+  send(host,{type:'resume'});
+  await until('resume',()=>clients.every(c=>c.state?.onlineResuming&&!c.state.onlinePaused));
+  if(failure)throw Error(failure);
+  log('PASS — host pause and resume reached all 16 connections.');
+ }catch(e){log('FAIL — '+e.message);log('Welcomed '+count(c=>c.welcome)+', received state '+count(c=>c.state)+', moved '+count(c=>c.moved));}
+ finally{clearInterval(interval);for(const c of clients)c.close();log('Closed the test connections.')}
+};
+</script></html>
