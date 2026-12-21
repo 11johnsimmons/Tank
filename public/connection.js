@@ -29,7 +29,7 @@ window.TankConnection=class {
   ws.onopen=()=>{
    if(this.closed||this.socket!==ws)return;clearTimeout(this.timeout);
    this.readyState=1;this.seq=0;this.state=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;
-   this.simKey=null;this.simAt=performance.now();this.joinPending=!!this.join;this.bufferSince=null;this.awaitingBoard=!!this.stateBeforeDisconnect;this.lastAck=0;this.ackAt=this.lastStateAt=this.lastPacketAt=performance.now();this.resyncAt=null;this.stalled=false;
+   this.lastCheck=performance.now();this.probeUntil=0;this.simKey=null;this.simAt=performance.now();this.joinPending=!!this.join;this.bufferSince=null;this.awaitingBoard=!!this.stateBeforeDisconnect;this.lastAck=0;this.ackAt=this.lastStateAt=this.lastPacketAt=performance.now();this.resyncAt=null;this.stalled=false;
    if(this.join)this.raw(this.join);else this.onopen?.();
    this.ping();clearInterval(this.timer);this.timer=setInterval(()=>this.checkLink(),250);this.lastPing=performance.now();
   };
@@ -64,8 +64,9 @@ window.TankConnection=class {
   ws.onclose=event=>{
    if(this.closed||this.socket!==ws)return;clearTimeout(this.timeout);clearInterval(this.timer);this.readyState=0;this.errors++;
    this.socket=null;
+   if(event)this.diagnostics.lastDrop="socket "+event.code;
    if(event?.code===4001){this.lifecycle(false);this.readyState=3;this.onclose?.('This tank is now active in another tab.');return}
-   if(this.join&&this.retry<12){this.onreconnecting?.();this.reconnectTimer=setTimeout(()=>this.open(),Math.min(3000,350*2**Math.min(3,this.retry++)));}
+   if(this.join&&this.retry<12){this.onreconnecting?.();this.reconnectTimer=setTimeout(()=>this.open(),Math.min(3000,this.retry++===0?50:350*2**Math.min(3,this.retry-1)));}
    else{this.lifecycle(false);this.readyState=3;this.onerror?.();this.onclose?.();}
   };
  }
@@ -79,6 +80,7 @@ window.TankConnection=class {
  checkLink(){
   if(this.closed||this.readyState!==1)return;
   const now=performance.now(),age=now-this.lastStateAt;
+  const checkGap=now-this.lastCheck;this.lastCheck=now;
   // Pongs alone do not mean that the simulation stream is healthy.
   const playing=this.state?.phase==='playing'&&!this.state.onlinePaused;
   // A lost resume response or a missing round transition can leave pongs
@@ -93,8 +95,17 @@ window.TankConnection=class {
   const inputAge=Math.max(now-this.ackAt,this.bufferSince===null?0:now-this.bufferSince);
   const simAge=playing&&this.simKey!==null?now-this.simAt:0;
   this.stalled=playing&&(age>350||inputAge>850||simAge>600);
+  // A delayed browser timer may run before queued socket callbacks.
+  // Probe once before replacing a live socket. Never extend an open probe.
+  if(playing&&this.stalled&&checkGap>700&&!this.probeUntil&&age<3000){
+   this.probeUntil=now+500;this.diagnostics.delayedChecks=(this.diagnostics.delayedChecks||0)+1;
+   this.resync();this.ping();return;
+  }
+  if(!this.stalled)this.probeUntil=0;
+  if(now<this.probeUntil)return;
   if(this.stalled||(playing&&age>200))this.resync();
-  if(now-this.lastPacketAt>4500||(this.joinPending&&age>4000)||(this.awaitingBoard&&age>2500)||(this.state&&!playing&&age>10500)||(playing&&(age>1350||inputAge>1800||simAge>1800))){
+  if(now-this.lastPacketAt>4500||(this.joinPending&&age>4000)||(this.awaitingBoard&&age>2500)||(this.state&&!playing&&age>10500)||(playing&&(age>2100||inputAge>1800||simAge>1800))){
+   this.diagnostics.lastDrop=now-this.lastPacketAt>4500?'no traffic':this.joinPending?'join timeout':this.awaitingBoard?'missing board':age>2100?'missing updates':this.bufferSince!==null?'send backlog':inputAge>1800?'input timeout':'clock stopped';
    const old=this.socket;
    old?.close();
    // Mobile networks can leave the socket closing indefinitely.
@@ -113,7 +124,8 @@ window.TankConnection=class {
    // Do not queue stale samples. A stationary pointer/input only needs a keepalive.
    if(encoded===this.lastInput&&now-this.lastInputAt<120)return;
    const seq=this.inputSeq+1;
-   if(this.raw({type:'input',seq,input:m.input})){this.inputSeq=seq;this.lastInput=encoded;this.lastInputAt=now;}return;
+   if(this.raw({type:'input',seq,input:m.input})){if(this.inputSeq===this.lastAck)this.ackAt=now;
+    this.inputSeq=seq;this.lastInput=encoded;this.lastInputAt=now;}return;
   }
   if(this.actions.length>=32)return;
   this.actions.push({type:'action',id:++this.actionId,message:m});this.flushActions();

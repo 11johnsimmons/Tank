@@ -331,13 +331,24 @@ test('all new badge choices draw, and plates follow total hits including the bas
  const read=p=>fs.readFileSync(require.resolve('../public/'+p),'utf8');
  const source=read('js/game.js'),html=read('index.html');
  const visuals=vm.runInNewContext(source.slice(source.indexOf('function armorVisual55'),source.indexOf('function tankPaint'))+'armorVisual55');
- for(let i=0;i<5;i++){const a=visuals({type:'player',armor:i});assert.equal(a.plates.length,[0,1,2,4,4][i]);assert.equal(a.turret,i===4)}
+ for(let i=0;i<5;i++){const a=visuals({type:'player',armor:i});assert.equal(a.plates.length,[0,1,2,2,2][i]);assert.equal(a.turret,i>=3);assert.equal(a.dark,i===4);assert.ok(a.plates.every(p=>p[2]<.115&&p[3]<.44))}
  const env={window:{},Path2D:class {}};vm.runInNewContext(read('js/badges55.js'),env);
- const ids=["yak","highland","lizard","puppy","watch","cross","trex","tigerFace","england","usa","drop","waves","storm","jadeWyrm","kame","thumb","sleigh","devil","pirate","axe","wingFoot","knives","thorns","charging","horse","rearHorse","piranha","fist","trophy","gold","note"];
+ const ids=["steamBull","hallows","dollar","yak","highland","lizard","puppy","watch","cross","trex","tigerFace","england","usa","drop","waves","storm","jadeWyrm","kame","thumb","sleigh","devil","pirate","axe","wingFoot","knives","thorns","charging","horse","rearHorse","piranha","fist","trophy","gold","note"];
  for(const emblem of ids){
   assert.ok(html.includes('value="'+emblem+'"'));let calls=0;
   const ctx=new Proxy({},{get:()=>()=>{calls++}});
   assert.ok(env.window.TankBadges55(ctx,{emblem}));assert.ok(calls>3);
  }
  assert.match(html,/value="stripe" selected/);
+});
+
+test('delayed browser wake probes first, drains queued state and preserves the seat',()=>{
+ let now=0;const c=connection(()=>now),ws=c.socket;
+ const deliver=seq=>ws.receive({type:'state',seq,state:{phase:'playing',ackInput:0,view:{t:seq}}});
+ deliver(1);now=2300;c.checkLink();assert.equal(ws.readyState,1);
+ assert.ok(ws.sent.some(m=>m.type==='resync'));
+ now+=20;deliver(2);c.send(JSON.stringify({type:'input',input:{x:1}}));
+ now+=240;c.checkLink();assert.equal(ws.readyState,1);assert.equal(c.stalled,false);
+ now+=2300;c.checkLink();now+=510;c.checkLink();assert.equal(ws.readyState,3);
+ assert.equal(c.diagnostics.lastDrop,'missing updates');
 });
