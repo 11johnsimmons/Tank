@@ -221,7 +221,7 @@ test('reopen game in a fresh tab, cancel leaving by default, then confirm once',
  vm.runInNewContext(seats+"currentKey='private-key';saveSeat('playing');",{...env});
  vm.runInNewContext(seats+source.slice(source.indexOf('const leaveCheck='),source.indexOf('function leaveRoom()'))+
   "this.restored=tokenFor(room);home();",env);
- assert.equal(env.restored,'private-key');assert.equal(button.textContent,'Rejoin game · ABCDEF');
+ assert.equal(env.restored,'private-key');assert.equal(env.tokenFor('ZZZZZZ'),'');assert.ok(!source.includes("id='rejoinGame'"));
  assert.equal(dialog.open,true);assert.equal(dialog.returnValue,'stay');
  dialog.onclose();assert.equal(env.left,0);
  dialog.returnValue='leave';dialog.onclose();assert.equal(env.left,1);
@@ -314,4 +314,30 @@ test('duplicate simulation times refresh state without resetting the motion buff
  b.push({...v,t:1.05,mines:[]},75);
  assert.equal(b.history.length,2);assert.equal(b.at,50);assert.equal(b.presentT,at);
  assert.deepEqual(b.read(80).mines,[]);
+});
+
+test('fresh network packets cannot mask a frozen simulation or a lost rejoin welcome',()=>{
+ let now=0;const c=connection(()=>now),ws=c.socket;
+ for(let seq=1;seq<=12;seq++){
+  now+=200;ws.receive({type:'state',seq,state:{phase:'playing',ackInput:seq,view:{t:2}}});
+  c.checkLink();if(ws.readyState===3)break;
+ }
+ assert.ok(ws.sent.some(x=>x.type==='resync'));assert.equal(ws.readyState,3);
+ const d=connection(()=>now);d.socket.receive({type:'welcome',code:'ABCDEF',token:'seat'});
+ d.open();const next=d.socket;next.onopen();assert.ok(next.sent[0].resumeOnly);
+ now+=4200;next.receive({type:'pong47',at:now-10});d.checkLink();assert.equal(next.readyState,3);
+});
+test('all new badge choices draw, and plates follow total hits including the base hit',()=>{
+ const read=p=>fs.readFileSync(require.resolve('../public/'+p),'utf8');
+ const source=read('js/game.js'),html=read('index.html');
+ const visuals=vm.runInNewContext(source.slice(source.indexOf('function armorVisual55'),source.indexOf('function tankPaint'))+'armorVisual55');
+ for(let i=0;i<5;i++){const a=visuals({type:'player',armor:i});assert.equal(a.plates.length,[0,1,2,4,4][i]);assert.equal(a.turret,i===4)}
+ const env={window:{},Path2D:class {}};vm.runInNewContext(read('js/badges55.js'),env);
+ const ids=["yak","highland","lizard","puppy","watch","cross","trex","tigerFace","england","usa","drop","waves","storm","jadeWyrm","kame","thumb","sleigh","devil","pirate","axe","wingFoot","knives","thorns","charging","horse","rearHorse","piranha","fist","trophy","gold","note"];
+ for(const emblem of ids){
+  assert.ok(html.includes('value="'+emblem+'"'));let calls=0;
+  const ctx=new Proxy({},{get:()=>()=>{calls++}});
+  assert.ok(env.window.TankBadges55(ctx,{emblem}));assert.ok(calls>3);
+ }
+ assert.match(html,/value="stripe" selected/);
 });

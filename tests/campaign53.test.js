@@ -40,7 +40,7 @@ test('every campaign mission loads directly, invalid selections reset and noncam
   const cfg=cleanConfig({mode:'campaign',startRound:n}),r=S.start(L,[{id:'p1'},{id:'p2'}],cfg);
   S.launch(r);assert.equal(r.game.round,n);const earned=Math.floor((n-1)/5);
   assert.equal(r.checkpoint.round,earned*5||1);
-  assert.equal(r.checkpoint.number,earned+1);
+  assert.equal(r.checkpoint.number,earned);
   assert.equal(r.flags,0);assert.equal(r.intelReports,n===1?1:0);
  }
  for(const n of [0,-1,1.5,L.length+1])assert.equal(cleanConfig({mode:'campaign',startRound:n}).startRound,1);
@@ -119,7 +119,11 @@ test('only the host can start immediately and stale or paused starts are ignored
  guest.act('skip');assert.equal(run.phase,'intermission');assert.ok(guest.errors.length);
  host.act('skip',{round:11});assert.equal(run.phase,'intermission');
  host.act('pause');host.act('skip');assert.equal(run.phase,'intermission');
- host.act('resume');guest.act('ready',{value:true});
+ host.act('resume');host.act('coHost',{id:guest.w.id,value:true});guest.act('ready',{value:true});
+ host.act('skip',{round:12});assert.equal(run.phase,'intermission');assert.ok(run.ready[guest.w.id]);
+ host.act('coHost',{id:guest.w.id,value:false});host.act('skip');assert.equal(run.phase,'intermission');
+ guest.act('ready',{value:false});host.act('ready',{value:true});host.act('skip');assert.equal(run.phase,'intermission');
+ host.act('ready',{value:false});
  host.act('skip',{round:12});
  assert.equal(run.phase,'playing');assert.equal(guest.state.view.round,12);assert.equal(run.countdown,5);
 });
@@ -128,16 +132,16 @@ test('mission picker preserves checkpoint history and failure counts across room
  const {start}=await setup(t);
  const {room,host}=await start('campaign',{startRound:25});
  let run=room.run;
- assert.equal(run.checkpoint.round,20);assert.equal(run.checkpoint.number,5);
+ assert.equal(run.checkpoint.round,20);assert.equal(run.checkpoint.number,4);
  const lose=()=>{run.countdown=0;run.game.result={winner:'enemy',stats:[]};S.tick(run,{})};
  lose();assert.equal(run.round,20);
  S.launch(run);lose();assert.equal(run.checkpoint.failures,1);
  const progress=T.capture(run,host.w.id,L.length);
  const next=await start('campaign',{startRound:20},{progress});
  run=next.room.run;lose();assert.equal(run.round,15);
- assert.equal(run.checkpoint.number,4);
+ assert.equal(run.checkpoint.number,3);
  const late=await start('campaign',{startRound:50});
- assert.equal(late.room.run.checkpoint.number,10);assert.equal(late.room.run.checkpoint.round,45);
+ assert.equal(late.room.run.checkpoint.number,9);assert.equal(late.room.run.checkpoint.round,45);
  win(late.room.run);assert.equal(late.room.run.flags,1);assert.equal(late.room.run.intelReports,1);
 });
 test('transferring authority preserves the campaign owner and blocks guest takeover',async t=>{
@@ -187,4 +191,25 @@ test('pause save writes a mission boundary with starting armor without modifying
  assert.equal(run.round,25);assert.equal(run.phase,'intermission');assert.equal(run.game,null);
  S.launch(run);assert.equal(run.game.tanks.find(t=>t.id==='local').armor,3);
  assert.equal(local.phase,'playing');assert.equal(local.game.tanks.find(t=>t.id==='local').armor,0);
+});
+
+test('solo pre-boss timer respects unready, checkpoint history and earned inventory',()=>{
+ const run=S.start(L,[{id:'local'}],{mode:'campaign',startRound:29,planner36:false});
+ assert.equal(run.checkpoint.number,5);assert.equal(run.checkpoint.round,25);
+ assert.equal(run.flags,0);assert.equal(run.intelReports,0);
+ S.launch(run);win(run);run.intelReminder=run.checkpointReminder=true;
+ run.ready.local=true;for(let i=0;i<330;i++)S.tick(run,{});
+ assert.equal(run.countdown,5);run.ready.local=false;
+ for(let i=0;i<300;i++)S.tick(run,{});assert.equal(run.phase,'playing');assert.equal(run.round,30);
+ win(run);assert.equal(run.flags,1);assert.equal(run.intelReports,1);
+ const restored=S.restore(L,S.snapshot(run));assert.equal(restored.checkpoint.number,5);
+ assert.equal(restored.flags,1);assert.equal(restored.intelReports,1);
+});
+test('repair the old mission picker without awarding unplayed resources',()=>{
+ const run=S.start(L,[{id:'local'}],{mode:'campaign',startRound:29});
+ delete run.checkpointVersion;run.checkpoint={number:1,round:29,armor:{}};
+ Object.assign(run,{round:30,highest:29,flagMilestone:5,flags:5,intelMilestone:2,intelReports:3});
+ const r=S.restore(L,S.snapshot(run));
+ assert.equal(r.flags,0);assert.equal(r.intelReports,0);assert.equal(r.checkpoint.number,5);
+ assert.equal(r.checkpoint.round,25);assert.equal(r.checkpoint.previous.round,20);
 });

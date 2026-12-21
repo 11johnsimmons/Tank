@@ -29,7 +29,7 @@ window.TankConnection=class {
   ws.onopen=()=>{
    if(this.closed||this.socket!==ws)return;clearTimeout(this.timeout);
    this.readyState=1;this.seq=0;this.state=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;
-   this.bufferSince=null;this.awaitingBoard=!!this.stateBeforeDisconnect;this.lastAck=0;this.ackAt=this.lastStateAt=this.lastPacketAt=performance.now();this.resyncAt=null;this.stalled=false;
+   this.simKey=null;this.simAt=performance.now();this.joinPending=!!this.join;this.bufferSince=null;this.awaitingBoard=!!this.stateBeforeDisconnect;this.lastAck=0;this.ackAt=this.lastStateAt=this.lastPacketAt=performance.now();this.resyncAt=null;this.stalled=false;
    if(this.join)this.raw(this.join);else this.onopen?.();
    this.ping();clearInterval(this.timer);this.timer=setInterval(()=>this.checkLink(),250);this.lastPing=performance.now();
   };
@@ -40,7 +40,7 @@ window.TankConnection=class {
    if(m.type==='pong47'){const sample=performance.now()-m.at;if(sample>=0&&sample<10000)this.latency=this.latency==null?sample:this.latency*.75+sample*.25;return}
    if(m.type==='heartbeat47')return;
    if(m.type==='ack'){this.actions=this.actions.filter(a=>a.id>m.id);this.flushActions();return}
-   if(m.type==='welcome'){if(this.requestedSeat)this.awaitingBoard=true;if(m.inMatch===false)this.awaitingBoard=this.stateBeforeDisconnect=false;const rejoining=!!this.join?.token;this.join={type:'join',wire:48,code:m.code,token:m.token,profile:this.profile};this.retry=0;this.errors=0;if(rejoining){this.diagnostics.reconnections++;this.onreconnected?.()}}
+   if(m.type==='welcome'){this.joinPending=false;if(m.inMatch)this.awaitingBoard=true;if(this.requestedSeat)this.awaitingBoard=true;if(m.inMatch===false)this.awaitingBoard=this.stateBeforeDisconnect=false;const rejoining=!!this.join?.token;this.join={type:'join',wire:48,code:m.code,token:m.token,profile:this.profile,resumeOnly:true};this.retry=0;this.errors=0;if(rejoining){this.diagnostics.reconnections++;this.onreconnected?.()}}
    if((m.type==='state'||m.type==='delta')&&Number.isSafeInteger(m.seq)&&m.seq<=this.seq)return;
    if(m.type==='state'){this.awaitingBoard=false;this.stateBeforeDisconnect=true;this.seq=m.seq;this.state=m.state;}
    if(m.type==='delta'){
@@ -52,7 +52,12 @@ window.TankConnection=class {
     if(m.state.ackInput!==this.lastAck||m.state.onlinePaused||m.state.phase!=='playing'){
      this.lastAck=m.state.ackInput;this.ackAt=this.lastPacketAt;
     }
-    this.lastStateAt=this.lastPacketAt;this.stalled=false;}
+    const s=m.state;
+    // Network traffic can continue while a relay repeats a stale simulation.
+    const key=s.phase==='playing'&&!s.onlinePaused&&Number.isFinite(s.view?.t)
+      ?[s.round,s.view.t,s.countdown].join(':'):null;
+    if(key===null||key!==this.simKey){this.simKey=key;this.simAt=this.lastPacketAt;this.stalled=false}
+    this.lastStateAt=this.lastPacketAt;}
    this.onmessage?.({packet:m,get data(){return JSON.stringify(m)}});
   };
   ws.onerror=()=>{};
@@ -86,9 +91,10 @@ window.TankConnection=class {
   if(playing&&this.socket.bufferedAmount>=128*1024)this.bufferSince??=now;
   else this.bufferSince=null;
   const inputAge=Math.max(now-this.ackAt,this.bufferSince===null?0:now-this.bufferSince);
-  this.stalled=playing&&(age>350||inputAge>850);
+  const simAge=playing&&this.simKey!==null?now-this.simAt:0;
+  this.stalled=playing&&(age>350||inputAge>850||simAge>600);
   if(this.stalled||(playing&&age>200))this.resync();
-  if(now-this.lastPacketAt>5500||(this.awaitingBoard&&age>3000)||(this.state&&!playing&&age>10500)||(playing&&(age>1800||inputAge>2200))){
+  if(now-this.lastPacketAt>4500||(this.joinPending&&age>4000)||(this.awaitingBoard&&age>2500)||(this.state&&!playing&&age>10500)||(playing&&(age>1350||inputAge>1800||simAge>1800))){
    const old=this.socket;
    old?.close();
    // Mobile networks can leave the socket closing indefinitely.
