@@ -184,15 +184,19 @@ test('two to three players across intermission, co-host authorization and repeat
   if(j===0){
    c.sendGame({type:'join',code});await drain();
    assert.equal(c.state.players.filter(p=>!p.ai).length,3);
-   h.sendGame({type:'skip'});assert.equal(r.run.phase,'intermission');
+   b.sendGame({type:'skip'});assert.equal(r.run.phase,'intermission');
    b.sendGame(role(c,true));assert.ok(!r.members[2].coHost);
    h.sendGame(role(b,false));h.sendGame(role(c,true));
    b.sendGame({type:'pause'});assert.equal(r.paused,false);
    c.sendGame({type:'pause'});assert.ok(r.paused);c.sendGame({type:'resume'});
   }
-  for(const p of [h,b,c])p.sendGame({type:'ready',value:false});
-  h.sendGame({type:'skip'});assert.equal(r.run.phase,'intermission');
-  for(let tick=0;tick<300;tick++)S.tick(r.run,{});
+  for(const p of [h,b,c])assert.ok(!r.run.ready[p.welcome.id]);
+  if(j%2===0)h.sendGame({type:'skip'});
+  else {
+   for(let tick=0;tick<299;tick++)S.tick(r.run,{});
+   assert.equal(r.run.phase,'intermission');
+   S.tick(r.run,{});
+  }
   assert.equal(r.run.phase,'playing');
   r.run.countdown=0;
   for(const p of [h,b,c])p.sendGame({type:'input',input:{x:1,aim:.4+j*.01}});
