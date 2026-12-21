@@ -67,7 +67,9 @@ test('checkpoint is only awarded after completed mission and bonus is nighttime'
  for(const t of r.game.tanks)if(t.team!=='players')t.state='destroyed';
  for(let n=0;n<300&&r.phase==='playing';n++)S.tick(r,{});
  assert.equal(r.phase,'intermission');assert.equal(r.round,6);assert.equal(r.flags,1);
- // Starting at 5 already set an initial checkpoint at 5, so same-round duplicate flag remains unavailable.
+ // Mission 5 now begins at checkpoint 1. Its completion earns the first flag.
+ assert.equal(r.checkpoint.round,1);
+ assert.equal(S.setCheckpoint(r),true);assert.equal(r.checkpoint.round,5);
  assert.equal(S.setCheckpoint(r),false);
  const fresh=S.start(levels,[{id:'p1',name:'Alpha'}],{...E.defaults,planner36:false});
  fresh.round=5;S.launch(fresh);fresh.countdown=0;

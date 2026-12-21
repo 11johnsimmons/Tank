@@ -27,7 +27,12 @@
   push(view,now,frozen=false){
    if(!view){this.reset();return;}
    const last=this.to;
-   if(frozen||!compatible(last,view)||view.t<=last.t){this.history=[view];this.to=view;this.at=now;this.presentT=view.t;this.readAt=null;return;}
+   // Chat, role changes and resyncs may deliver a newer snapshot of the same tick.
+   // Keep the interpolation clock running and replace only the newest sample.
+   if(!frozen&&compatible(last,view)&&view.t===last.t){
+    this.to=view;this.history[this.history.length-1]=view;return;
+   }
+   if(frozen||!compatible(last,view)||view.t<last.t){this.history=[view];this.to=view;this.at=now;this.presentT=view.t;this.readAt=null;return;}
    // Reserve less interpolation time when packets are regularly spaced.
    const gap=now-this.at;
    if(gap>68||gap<32){this.stable=0;this.delay=.075}

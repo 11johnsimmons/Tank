@@ -213,7 +213,7 @@ test('reopen game in a fresh tab, cancel leaving by default, then confirm once',
  const source=fs.readFileSync(require.resolve('../public/js/game.js'),'utf8');
  const db=new Map(),store={get:(k,d)=>db.get(k)??d,set:(k,v)=>db.set(k,v)};
  const button={},dialog={style:{},querySelector:()=>({}),addEventListener(){},showModal(){this.open=true}};
- const env={store,networkAvailable:true,online:true,latest:{host:'p1',phase:'playing'},me:'p1',room:'ABCDEF',
+ const env={store,mode:'team',networkAvailable:true,online:true,latest:{host:'p1',phase:'playing'},me:'p1',room:'ABCDEF',
   document:{createElement:tag=>tag==='button'?button:dialog,body:{append(){}}},
   $:()=>({before(){}}),resetInput(){},sessionStorage:{getItem:()=>null},leaveRoom(){env.left++},left:0};
  dialog.setAttribute=()=>{};
@@ -305,4 +305,13 @@ test('render resolution adapts gradually and steady updates use a shorter buffer
  for(let i=0;i<15;i++)m.push({round:1,t:i*.05,tanks:[],shots:[]},i*50);
  assert.equal(m.delay,.055);m.push({round:1,t:.75,tanks:[],shots:[]},820);
  assert.equal(m.delay,.075);
+});
+
+test('duplicate simulation times refresh state without resetting the motion buffer',()=>{
+ const b=new Motion.Buffer(),v={round:1,t:1,tanks:[],shots:[]};
+ b.push(v,0);b.push({...v,t:1.05},50);b.read(61);
+ const at=b.presentT;
+ b.push({...v,t:1.05,mines:[]},75);
+ assert.equal(b.history.length,2);assert.equal(b.at,50);assert.equal(b.presentT,at);
+ assert.deepEqual(b.read(80).mines,[]);
 });

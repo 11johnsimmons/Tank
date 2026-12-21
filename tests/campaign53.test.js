@@ -164,3 +164,27 @@ test('ready controls and role labels are rendered together and reflect opt outs'
  assert.match(ctx.rows,/\(Co-host\)/);assert.match(ctx.rows,/aria-pressed="true"[^>]*>Readied Up/);
  assert.match(ctx.off,/aria-pressed="false"[^>]*>Ready Up/);
 });
+
+test('timer displays 5 through 1, switches to waiting on opt-out and shows pause',()=>{
+ const source=fs.readFileSync(require.resolve('../public/js/game.js'),'utf8');
+ const render="if(r.phase==='intermission'){"+source.slice(source.indexOf('let wait=(r.players'),source.indexOf("$('interNote').textContent=r.notes"));
+ const el={setAttribute(){},classList:{toggle(k,v){el.active=v}},style:{setProperty(k,v){el.fill=v}}};
+ const r={phase:'intermission',players:[{id:'h',name:'Host'}],ready:{},intelReminder:true};
+ const draw=()=>vm.runInNewContext(render,{r,online:true,$:()=>el});
+ for(let i=5;i>=1;i--){r.countdown=i;draw();assert.ok(el.active);assert.equal(el.fill,i*20+'%');assert.equal(el.textContent,'All ready · Starting in '+i+'s')}
+ r.ready.h=true;draw();assert.equal(el.textContent,'Waiting for Host');assert.ok(!el.active);
+ r.ready.h=false;r.onlinePaused=true;r.pausedBy='Host';draw();assert.equal(el.textContent,'Paused by Host');assert.ok(!el.active);
+});
+test('pause save writes a mission boundary with starting armor without modifying active battle',()=>{
+ const source=fs.readFileSync(require.resolve('../public/js/game.js'),'utf8');
+ const local=S.start(L,[{id:'local'}],{mode:'campaign',startRound:25});
+ local.armor.local={value:3,max:4};S.launch(local);
+ local.game.tanks.find(t=>t.id==='local').armor=0;
+ let saved;
+ vm.runInNewContext(source.slice(source.indexOf('function saveExit54'),source.indexOf('function home()'))+'saveExit54()',
+  {online:false,local,S,writeSave:s=>{saved=s;return true}});
+ const run=S.restore(L,saved);
+ assert.equal(run.round,25);assert.equal(run.phase,'intermission');assert.equal(run.game,null);
+ S.launch(run);assert.equal(run.game.tanks.find(t=>t.id==='local').armor,3);
+ assert.equal(local.phase,'playing');assert.equal(local.game.tanks.find(t=>t.id==='local').armor,0);
+});
