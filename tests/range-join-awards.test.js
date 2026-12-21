@@ -16,14 +16,14 @@ test('join in intermission, ready, reconnect, launch',()=>{
  run.phase='intermission';run.roundStats=[];run.countdown=1;
  const p=R.addMember(r,{profile:{name:'New'}},2);
  assert.equal(S.state(run,p.id).players.length,3);
- assert.equal(run.ready[p.id],true);
+ assert.equal(run.ready[p.id],false);
+ assert.equal(run.countdown,1);
  assert.equal(run.roundStats.length,0);
  R.addMember(r,{token:p.resume},3);
  assert.equal(run.players.length,2);
  R.apply(r,p,{type:'ready',value:false},4);
  R.apply(r,host,{type:'skip'},4);
- assert.equal(run.phase,'intermission');
- for(let i=0;i<300;i++)S.tick(run,{});
+ assert.equal(run.countdown,5);
  assert.equal(run.phase,'playing');
  assert.equal(run.game.tanks.filter(t=>t.type==='player').length,3);
  assert.ok(run.game.tanks.some(t=>t.id===p.id));

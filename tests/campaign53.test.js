@@ -87,8 +87,36 @@ test('survival synchronizes host build, undo, move, expansion, submit and wave r
  build('place',{x:0,y:0});build('undo');assert.equal(run.buildRemaining,2);
  build('place',{x:0,y:0});build('place',{x:1,y:0});assert.equal(guest.state.buildRemaining,0);
  build('submit');assert.deepEqual(host.errors,[]);assert.equal(guest.state.phase,'intermission');
- assert.ok(run.ready[guest.w.id]);for(const p of [host,guest])p.act('ready',{value:false});
+ assert.deepEqual(run.ready,{});
  assert.equal(run.checkpointReminder,true);host.act("skip");
- for(let i=0;i<21;i++)await step();
+ assert.equal(run.phase,'playing');
  assert.equal(guest.state.view.round,11);assert.equal(run.game.obs.filter(o=>o.built).length,2);
+});
+
+test('intermission defaults ready, opt-out stops the clock, last ready restarts five seconds despite reminders',async t=>{
+ const {start,step}=await setup(t);
+ const {room,guest}=await start('campaign',{startRound:25});
+ const run=room.run;
+ win(run);assert.equal(run.round,26);assert.deepEqual(run.ready,{});
+ run.checkpointReminder=run.intelReminder=true;
+ await step();assert.ok(run.countdown<5);
+ guest.act('ready',{value:true});
+ for(let i=0;i<21;i++)await step();
+ assert.equal(run.phase,'intermission');assert.equal(run.countdown,5);
+ guest.act('ready',{value:false});
+ for(let i=0;i<19;i++)await step();
+ assert.equal(run.phase,'intermission');
+ await step();assert.equal(run.phase,'playing');assert.equal(run.game.round,26);
+ assert.equal(run.countdown,5);
+});
+test('only the host can start immediately and stale or paused starts are ignored',async t=>{
+ const {start,step}=await setup(t);
+ const {room,guest,host}=await start('campaign');
+ const run=room.run;win(run);await step();
+ guest.act('skip');assert.equal(run.phase,'intermission');assert.ok(guest.errors.length);
+ host.act('skip',{round:11});assert.equal(run.phase,'intermission');
+ host.act('pause');host.act('skip');assert.equal(run.phase,'intermission');
+ host.act('resume');guest.act('ready',{value:true});
+ host.act('skip',{round:12});
+ assert.equal(run.phase,'playing');assert.equal(guest.state.view.round,12);assert.equal(run.countdown,5);
 });

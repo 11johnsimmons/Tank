@@ -105,8 +105,7 @@ test('creator returns to a full match, keeps the same tank and can start the nex
  assert.equal(again.state.host,id);
  again.action(1,'ready',{value:false});
  guest.action(2,'skip');assert.equal(r.run.phase,'intermission');
- again.action(2,'skip');assert.equal(r.run.phase,'intermission');
- for(let i=0;i<100;i++){now+=50;hub.step();await drain()}
+ again.action(2,'skip');await drain();assert.equal(r.run.countdown,5);
  assert.equal(r.run.phase,'playing');
  assert.equal(again.state.view.own,id);assert.equal(again.state.round,2);
 });
