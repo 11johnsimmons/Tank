@@ -38,7 +38,10 @@ test('every campaign mission loads directly, invalid selections reset and noncam
  const {cleanConfig}=require('../lib/validate');
  for(let n=1;n<=L.length;n++){
   const cfg=cleanConfig({mode:'campaign',startRound:n}),r=S.start(L,[{id:'p1'},{id:'p2'}],cfg);
-  S.launch(r);assert.equal(r.game.round,n);assert.equal(r.checkpoint.round,n);
+  S.launch(r);assert.equal(r.game.round,n);const earned=Math.floor((n-1)/5);
+  assert.equal(r.checkpoint.round,earned*5||1);
+  assert.equal(r.checkpoint.number,earned+1);
+  assert.equal(r.flags,0);assert.equal(r.intelReports,n===1?1:0);
  }
  for(const n of [0,-1,1.5,L.length+1])assert.equal(cleanConfig({mode:'campaign',startRound:n}).startRound,1);
 });
@@ -58,7 +61,7 @@ test('host mission 11, win, save mission 12 in the bound browser slot, reload, s
  const restored=S.restore(L,JSON.parse(db.get('slot-john')));assert.equal(restored.round,12);
  const next=await start('campaign',{startRound:12},{progress:T.capture(restored,'local',L.length)});
  assert.notEqual(next.room.code,room.code);assert.equal(next.room.run.game.round,12);
- assert.equal(next.room.run.checkpoint.round,11);assert.equal(next.room.run.flags,3);
+ assert.equal(next.room.run.checkpoint.round,10);assert.equal(next.room.run.flags,3);
 });
 test('all other modes launch with two seats, including cooperative, team and free-for-all custom maps',async t=>{
  const {start,client}=await setup(t);
@@ -119,4 +122,45 @@ test('only the host can start immediately and stale or paused starts are ignored
  host.act('resume');guest.act('ready',{value:true});
  host.act('skip',{round:12});
  assert.equal(run.phase,'playing');assert.equal(guest.state.view.round,12);assert.equal(run.countdown,5);
+});
+
+test('mission picker preserves checkpoint history and failure counts across rooms',async t=>{
+ const {start}=await setup(t);
+ const {room,host}=await start('campaign',{startRound:25});
+ let run=room.run;
+ assert.equal(run.checkpoint.round,20);assert.equal(run.checkpoint.number,5);
+ const lose=()=>{run.countdown=0;run.game.result={winner:'enemy',stats:[]};S.tick(run,{})};
+ lose();assert.equal(run.round,20);
+ S.launch(run);lose();assert.equal(run.checkpoint.failures,1);
+ const progress=T.capture(run,host.w.id,L.length);
+ const next=await start('campaign',{startRound:20},{progress});
+ run=next.room.run;lose();assert.equal(run.round,15);
+ assert.equal(run.checkpoint.number,4);
+ const late=await start('campaign',{startRound:50});
+ assert.equal(late.room.run.checkpoint.number,10);assert.equal(late.room.run.checkpoint.round,45);
+ win(late.room.run);assert.equal(late.room.run.flags,1);assert.equal(late.room.run.intelReports,1);
+});
+test('transferring authority preserves the campaign owner and blocks guest takeover',async t=>{
+ const {start,step}=await setup(t);
+ const {room,host,guest}=await start('campaign');
+ guest.act('transferHost',{id:guest.w.id});assert.equal(room.host,host.w.id);
+ host.act('transferHost',{id:guest.w.id});assert.equal(room.host,host.w.id);
+ win(room.run);await step();
+ host.act('coHost',{id:guest.w.id,value:true});
+ host.act('transferHost',{id:guest.w.id});await step();
+ assert.equal(room.host,guest.w.id);assert.equal(room.creatorId,host.w.id);
+ assert.ok(host.state.campaignProgress);assert.equal(guest.state.campaignProgress,undefined);
+ assert.ok(!guest.state.coHosts.includes(guest.w.id));
+ host.act('skip');assert.equal(room.run.phase,'intermission');
+ guest.act('skip');assert.equal(room.run.phase,'playing');
+});
+test('ready controls and role labels are rendered together and reflect opt outs',()=>{
+ const source=fs.readFileSync(require.resolve('../public/js/game.js'),'utf8');
+ const players=[{name:'Rev5',id:'p'},{name:'Guest',id:'q'}];
+ const ctx={online:true,me:'p',esc:String,lobbyData:{players,host:'p',coHosts:['q']},players};
+ vm.runInNewContext(source.slice(source.indexOf('function playerButton54'),source.indexOf('const roles54='))+
+  "this.rows=playerRows(players,{},true);this.off=playerRows(players,{p:true},true)",ctx);
+ assert.match(ctx.rows,/<strong>Rev5<\/strong><small>\(Host\)<\/small><\/button>/);
+ assert.match(ctx.rows,/\(Co-host\)/);assert.match(ctx.rows,/aria-pressed="true"[^>]*>Readied Up/);
+ assert.match(ctx.off,/aria-pressed="false"[^>]*>Ready Up/);
 });
