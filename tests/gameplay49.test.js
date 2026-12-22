@@ -377,3 +377,28 @@ test('obsolete input samples are dropped on a backed up connection and current c
  c.send(JSON.stringify({type:'input',input:{x:-1}}));
  assert.equal(c.inputSeq,1);assert.equal(ws.sent.at(-1).input.x,-1);
 });
+
+test('live player armor steps down from five hits with a clear emblem and no track plates',()=>{
+ const source=fs.readFileSync(require.resolve('../public/js/game.js'),'utf8');
+ const g=arena(),tank=g.tanks[0];tank.armor=4;
+ Object.assign(tank,{emblem:'star',pattern:'stripe',color:'#de3100',secondary:'#efffaf'});
+ const events=[],ctx=new Proxy({},{get(obj,key){return obj[key]??((...args)=>events.push([key,...args]))}});
+ const paint=vm.runInNewContext(source.slice(source.indexOf('function armorVisual55'),source.indexOf('function terrain('))+'tankPaint',{
+  E,TAU:2*Math.PI,enemyEmblems40:{},paintPattern:(_,t)=>events.push(['pattern',t.pattern]),
+  drawEmblem:(_,t)=>events.push(['badge',t.emblem])
+ });
+ for(let hp=5;hp>=1;hp--){
+  events.length=0;paint(ctx,tank,1,false);
+  const plates=events.filter(a=>a[0]==='translate').slice(1);
+  assert.equal(plates.length,Math.min(2,hp-1));
+  if(hp>=2)assert.ok(plates[0][1]>0);
+  if(hp>=3)assert.ok(plates[1][1]<0);
+  assert.ok(plates.every(a=>a[2]===0&&Math.abs(a[1])-.083/2-.008>.226+.062/2));
+  const ring=events.findIndex(a=>a[0]==='arc'&&a[3]===.226);
+  assert.equal(ring>=0,hp>=4);
+  assert.ok(events.findIndex(a=>a[0]==='badge'&&a[1]==='star')>ring);
+  assert.ok(events.some(a=>a[0]==='pattern'&&a[1]==='stripe'));
+  assert.equal(tank.color,'#de3100');assert.equal(tank.armor,hp-1);
+  if(hp>1)E.hit(g,tank,{team:'enemy',owner:'e0'});
+ }
+});
