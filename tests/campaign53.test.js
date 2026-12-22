@@ -258,3 +258,31 @@ test('two-floor arenas have clear landings and FFA spectating works across floor
   assert.notEqual(E.view(g,b.id).cfg.visibility,'full');
  }
 });
+
+test('mission reminders hold the clock until a choice, without charging on dismissal',()=>{
+ const run=S.start(L,[{id:'local'}],{mode:'campaign'});
+ for(let i=1;i<=6;i++){
+  S.launch(run);win(run);
+  assert.equal(run.checkpointReminder,i===6);
+ }
+ assert.equal(run.flags,1);
+ for(let i=0;i<360;i++)S.tick(run,{});
+ assert.equal(run.phase,'intermission');assert.equal(run.countdown,5);
+ assert.ok(S.setCheckpoint(run));assert.equal(run.flags,0);assert.equal(run.checkpointReminder,false);
+ run.round=10;run.intelReports=1;S.prepare37(run);
+ assert.equal(run.intelReminder,true);
+ for(let i=0;i<340;i++)S.tick(run,{});
+ assert.equal(run.phase,'intermission');
+ assert.ok(S.confirmIntermission(run));assert.equal(run.intelReports,1);
+});
+test('a campaign adjusts to a departing player at the next launch',async t=>{
+ const {start,client,step}=await setup(t);
+ const {room,host}=await start('campaign',{startRound:1});
+ win(room.run);
+ const extra=await client({type:'join',code:host.w.code});await step();
+ host.act('skip');assert.equal(room.run.game.floorWidth,Math.round(L[1].width*1.1));
+ extra.emit('message',Buffer.from(JSON.stringify({type:'leave'})),false);
+ assert.equal(room.run.game.floorWidth,Math.round(L[1].width*1.1));
+ win(room.run);await step();host.act('skip');
+ assert.equal(room.run.game.floorWidth,L[2].width);assert.equal(room.run.players.length,2);
+});
