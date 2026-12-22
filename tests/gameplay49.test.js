@@ -426,3 +426,27 @@ test('repeated large round openings preserve aim and stagger initial AI decision
   assert.equal(pending.size,0);
  }
 });
+
+test('Team Battle guest can choose a side and return to middle even after everyone chose',()=>{
+ const source=fs.readFileSync(require.resolve('../public/js/game.js'),'utf8');
+ const sent=[],box={dataset:{}},timer={textContent:'Starting in 4s'};
+ const env={me:'guest',mode:'team',online:true,esc:String,send:m=>sent.push(m),$:id=>id==='prep57'?box:timer};
+ const picker=source.slice(source.indexOf('function sides61'),source.indexOf('function playerRows'));
+ const prep=source.slice(source.indexOf('function prep57'),source.indexOf('\n}',source.indexOf('function prep57'))+2);
+ vm.runInNewContext(picker+'\n'+prep,env);
+ const host={id:'host',team:'blue'},guest={id:'guest',team:null};
+ const r={players:[host,guest],phase:'intermission',host:'host'};
+ const html=env.teamPicker61(r);
+ assert.match(html,/Left · Full/);
+ assert.match(html,/Join right →/);
+ const click=side=>({target:{closest:()=>({dataset:{side57:side}})}});
+ env.chooseSide61(click('red'));
+ assert.deepEqual(json(sent.pop()),{type:'side57',side:'red'});
+ guest.team='red';
+ env.prep57(r);
+ assert.equal(box.hidden,false);
+ assert.match(box.innerHTML,/Move to middle/);
+ assert.equal(timer.textContent,'Starting in 4s');
+ box.onclick(click(''));
+ assert.deepEqual(json(sent.pop()),{type:'side57',side:null});
+});

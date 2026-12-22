@@ -345,18 +345,34 @@ function readiness54(x,ready,interactive){
  if(interactive&&x.id===me&&!x.ai)return '<button type="button" data-ready-toggle class="ready40" aria-pressed="'+on+'" title="'+(on?'Click to unready':'Click to ready up')+'">'+(on?'Readied Up':'Ready Up')+'</button>';
  return '<small class="status54">'+(on?'Readied Up':'Not Ready')+'</small>';
 }
-function teams57(m){
- const humans=m.players.filter(x=>!x.ai&&x.connected!==false),cap=Math.ceil(humans.length/2);
+function sides61(m){
+ const active=m.players.filter(p=>p.connected!==false);
+ const humans=active.filter(p=>!p.ai),cap=Math.ceil(humans.length/2);
  const mine=humans.find(p=>p.id===me)?.team||null;
- return '<div class="teams57">'+['blue',null,'red'].map((side,i)=>{
-  const rows=m.players.filter(p=>(p.team||null)===side&&p.connected!==false);
-  const count=rows.filter(p=>!p.ai).length,full=side&&count>=cap;
+ return ['blue',null,'red'].map((side,i)=>{
+  const rows=active.filter(p=>(p.team||null)===side);
+  const count=rows.filter(p=>!p.ai).length;
   const name=rows.find(p=>p.captain)?.teamName||['Left team','Unassigned','Right team'][i];
-  const button=mine===side?'You are here':full?'Full':['← Join left','Move to middle','Join right →'][i];
-  return '<section><header>'+esc(name)+'<br><small>'+count+(side?' / '+cap:' waiting')+'</small></header>'+
-   '<button type="button" class="choose57" data-side57="'+(side||'')+'" '+(mine===side||full?'disabled':'')+'>'+button+'</button>'+
-   rows.map(p=>'<div class="player"><i class="swatch" style="background:'+esc(p.color)+'"></i>'+playerButton54(p,m)+(p.captain?'<small>Captain</small>':'')+readiness54(p,m.ready,true)+'</div>').join('')+'</section>';
+  return {side,rows,name,selected:mine===side,full:!!side&&count>=cap,size:count+(side?' / '+cap:' waiting')};
+ });
+}
+function teamPicker61(m,compact=false){
+ return '<strong>Choose your team</strong><div class="pick61" role="group" aria-label="Choose your team">'+sides61(m).map(({side,name,selected,full,size},i)=>{
+  const direction=['Left','Middle','Right'][i];
+  const label=selected?direction+' ✓':full?direction+' · Full':['← Join left','Move to middle','Join right →'][i];
+  return '<button type="button" data-side57="'+(side||'')+'" aria-pressed="'+selected+'" '+(selected||full?'disabled':'')+'>'+label+
+    (compact?'<small>'+esc(name)+' · '+size+'</small>':'')+'</button>';
  }).join('')+'</div>';
+}
+function chooseSide61(e){
+ const b=e.target.closest('button[data-side57]');
+ if(b&&!b.disabled)send({type:'side57',side:b.dataset.side57||null});
+}
+function teams57(m){
+ return '<div class="teams57">'+sides61(m).map(({rows,name,size})=>
+  '<section><header>'+esc(name)+'<br><small>'+size+'</small></header>'+
+  rows.map(p=>'<div class="player"><i class="swatch" style="background:'+esc(p.color)+'"></i>'+playerButton54(p,m)+(p.captain?'<small>Captain</small>':'')+readiness54(p,m.ready,true)+'</div>').join('')+'</section>'
+ ).join('')+'</div>';
 }
 function playerRows(players,ready,interactive=false){
  return players.map(x=>'<div class="player"><i class="swatch" style="background:'+esc(x.color)+'"></i>'+
@@ -510,22 +526,19 @@ let networkDetails=false;
 $('network46').onclick=()=>{networkDetails=!networkDetails};
 function prep57(r){
  const box=$('prep57'),active=r.phase==='intermission'&&!r.complete;
- const team=active&&online&&mode==='team'&&r.players.some(p=>!p.ai&&!p.team);
+ const team=active&&online&&mode==='team';
+ const unassigned=team&&r.players.some(p=>!p.ai&&p.connected!==false&&!p.team);
  const key=active&&mode==='campaign'&&!r.bonusRound?(r.checkpointReminder?'flag':r.intelReminder?'intel':''):'';
  box.hidden=!team&&!key;
  if(box.hidden)return;
  const timer=$('interWait40');
- if(!r.onlinePaused){timer.textContent=team?'Choose teams to continue':'Countdown paused for mission preparation';timer.classList.remove('count54')}
+ if(!r.onlinePaused&&(!team||unassigned)){timer.textContent=team?'Choose teams to continue':'Countdown paused for mission preparation';timer.classList.remove('count54')}
  const question=key==='flag'?(r.checkpointGap>5?r.checkpointGap+' missions since your last checkpoint. ':'Boss ahead. ')+'Set a checkpoint?':(r.round%10===0?'Boss ahead. ':'Difficult mission ahead. ')+'Use an intelligence report?';
- const html=team?teams57(r):question+(!online||r.host===me?'<button data-prep57="yes">'+(key==='flag'?'Set Checkpoint':'Use Report')+'</button><button class="secondary" data-prep57="no">Dismiss</button>':' Waiting for the host.');
+ const html=team?teamPicker61(r,true):question+(!online||r.host===me?'<button data-prep57="yes">'+(key==='flag'?'Set Checkpoint':'Use Report')+'</button><button class="secondary" data-prep57="no">Dismiss</button>':' Waiting for the host.');
  if(box.dataset.html!==html){box.innerHTML=html;box.dataset.html=html}
  box.onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(team){
-   if(b.hasAttribute('data-side57'))send({type:'side57',side:b.dataset.side57||null});
-   if(b.hasAttribute('data-ready-toggle'))send({type:'ready',value:!r.ready?.[me]});
-   return;
-  }
+  if(team)return chooseSide61(e);
   const use=b.dataset.prep57==='yes';
   if(online)send({type:use?'prepare':'dismiss',key,round:r.round,reminder57:true});
   else if(use)$(key==='flag'?'placeFlag':'intelUse37').click();
@@ -657,8 +670,16 @@ function connect(action,resumeOnly=false,legacy=false){if(!networkAvailable)retu
  const binding='mytank-room-slot-53-'+room;
  if(creating){campaignOpened53=opened;store.set(binding,{slot:slot.id,id:me,opened})}
  else{const saved=store.get(binding,null);boundSlot53=saved?.id===me?saved.slot:null;campaignOpened53=saved?.opened||0}
- try{sessionStorage.setItem('mytank-token-'+room,m.token)}catch{}$('code').value=room;online=true;$('lobbyCode').textContent=room;hide('home');hide('lobby',!$('game').classList.contains('hide'));chat=[];chatUI();$('status').textContent=''}if(m.type==='lobby'){lobbyData=m;mode=m.cfg.mode;const rows=mode==='team'?teams57(m):playerRows(m.players,m.ready,true);if($('lobbyPlayers').dataset.rows!==rows){$('lobbyPlayers').innerHTML=rows;$('lobbyPlayers').dataset.rows=rows;}$('lobbyMode').textContent=`${m.cfg.campaignName||m.cfg.mode}${m.cfg.mode==='campaign'?' · Mission '+m.cfg.startRound:''} · ${m.cfg.visibility} visibility · ${m.players.filter(p=>!p.ai).length} human · ${m.players.filter(p=>p.ai).length} AI · ${m.cfg.maxPlayers} slots`;$('startOnline').disabled=m.host!==me||mode==='team'&&m.players.some(p=>!p.ai&&!p.team)||m.players.some(p=>!p.ai&&p.connected!==false&&m.ready?.[p.id]);$('lobbyStatus').textContent=m.host===me?'Share the code. Everyone must be ready before starting.':'Waiting for the host.'}if(m.type==='state'){if($('game').classList.contains('hide'))showGame();latest=m.state;saveSeat(latest.phase);if(!leaveCheck.open&&latest.campaignProgress&&boundSlot53&&(latest.phase!=='playing'||lastPhase!=='playing'||!lastCampaign53))saveOnline53(latest,false);lastViewAt=performance.now();if(latest.phase!=='playing'||latest.onlinePaused||latest.countdown>0)localFire.reset();if(latest.phase!=='playing'||latest.view?.ownState!=='active'){localCursor.style.display='none';$('arena').classList.remove('localCursor461');}if(lobbyData&&latest.host)lobbyData.host=latest.host;onlineMotion.push(latest.view,performance.now(),latest.onlinePaused||latest.countdown>0);if(latest.phase!==lastPhase||!!latest.onlinePaused!==wasOnlinePaused||performance.now()-lastRender>85){syncUI(latest);lastRender=performance.now();}}if(m.type==='chat'){chat.push(m);chatUI()}if(m.type==='ping')pings.push({...m,until:performance.now()+2500})}}
-$('lobbyPlayers').addEventListener('click',e=>{const btn=e.target.closest('[data-side57]');if(btn){send({type:'side57',side:btn.dataset.side57||null});return;}if(e.target.closest('[data-ready-toggle]'))send({type:'ready',value:!lobbyData?.ready?.[me]})});$('host').onclick=()=>connect('create');$('legacyOnline53').onclick=()=>connect('create',false,true);$('join').onclick=()=>connect('join');$('startOnline').onclick=()=>send({type:'start'});$('copyInvite').onclick=async()=>{let u=new URL(location.href);u.search='';u.searchParams.set('join',room);try{await navigator.clipboard.writeText(u.href);$('lobbyStatus').textContent='Invite copied.'}catch{prompt('Copy invite link',u.href)}};for(let [b,i] of [['lobbySend','lobbyMsg'],['interSend','interMsg']]){$(b).onclick=()=>{if($(i).value.trim())send({type:'chat',text:$(i).value.trim()});$(i).value=''};$(i).onkeydown=e=>{if(e.key==='Enter')$(b).click()}}
+ try{sessionStorage.setItem('mytank-token-'+room,m.token)}catch{}$('code').value=room;online=true;$('lobbyCode').textContent=room;hide('home');hide('lobby',!$('game').classList.contains('hide'));chat=[];chatUI();$('status').textContent=''}if(m.type==='lobby'){lobbyData=m;mode=m.cfg.mode;
+ const picker=$('teamPicker61');
+ picker.hidden=mode!=='team';
+ if(!picker.hidden){
+  const choices=teamPicker61(m);
+  if(picker.dataset.choices!==choices){picker.innerHTML=choices;picker.dataset.choices=choices}
+ }
+ const rows=mode==='team'?teams57(m):playerRows(m.players,m.ready,true);if($('lobbyPlayers').dataset.rows!==rows){$('lobbyPlayers').innerHTML=rows;$('lobbyPlayers').dataset.rows=rows;}$('lobbyMode').textContent=`${m.cfg.campaignName||m.cfg.mode}${m.cfg.mode==='campaign'?' · Mission '+m.cfg.startRound:''} · ${m.cfg.visibility} visibility · ${m.players.filter(p=>!p.ai).length} human · ${m.players.filter(p=>p.ai).length} AI · ${m.cfg.maxPlayers} slots`;$('startOnline').disabled=m.host!==me||mode==='team'&&m.players.some(p=>!p.ai&&!p.team)||m.players.some(p=>!p.ai&&p.connected!==false&&m.ready?.[p.id]);$('lobbyStatus').textContent=mode==='team'&&!m.players.find(p=>p.id===me)?.team?'Choose left or right above, then ready up.':m.host===me?'Share the code. Everyone must be ready before starting.':'Waiting for the host.'}if(m.type==='state'){if($('game').classList.contains('hide'))showGame();latest=m.state;saveSeat(latest.phase);if(!leaveCheck.open&&latest.campaignProgress&&boundSlot53&&(latest.phase!=='playing'||lastPhase!=='playing'||!lastCampaign53))saveOnline53(latest,false);lastViewAt=performance.now();if(latest.phase!=='playing'||latest.onlinePaused||latest.countdown>0)localFire.reset();if(latest.phase!=='playing'||latest.view?.ownState!=='active'){localCursor.style.display='none';$('arena').classList.remove('localCursor461');}if(lobbyData&&latest.host)lobbyData.host=latest.host;onlineMotion.push(latest.view,performance.now(),latest.onlinePaused||latest.countdown>0);if(latest.phase!==lastPhase||!!latest.onlinePaused!==wasOnlinePaused||performance.now()-lastRender>85){syncUI(latest);lastRender=performance.now();}}if(m.type==='chat'){chat.push(m);chatUI()}if(m.type==='ping')pings.push({...m,until:performance.now()+2500})}}
+$('teamPicker61').onclick=chooseSide61;
+$('lobbyPlayers').addEventListener('click',e=>{if(e.target.closest('[data-ready-toggle]'))send({type:'ready',value:!lobbyData?.ready?.[me]})});$('host').onclick=()=>connect('create');$('legacyOnline53').onclick=()=>connect('create',false,true);$('join').onclick=()=>connect('join');$('startOnline').onclick=()=>send({type:'start'});$('copyInvite').onclick=async()=>{let u=new URL(location.href);u.search='';u.searchParams.set('join',room);try{await navigator.clipboard.writeText(u.href);$('lobbyStatus').textContent='Invite copied.'}catch{prompt('Copy invite link',u.href)}};for(let [b,i] of [['lobbySend','lobbyMsg'],['interSend','interMsg']]){$(b).onclick=()=>{if($(i).value.trim())send({type:'chat',text:$(i).value.trim()});$(i).value=''};$(i).onkeydown=e=>{if(e.key==='Enter')$(b).click()}}
 let editorFloor=0;const editorTools=[['ramp','Ramp ↑'],['armor_station','Armor station'],['solid_wall','Wall'],['breakable_wall','Breakable'],['glass_wall','Glass'],['pit','Pit'],['barrel','Barrel'],['smoke','Smoke'],['gate','Gate'],['pressure_plate','Plate'],['player','Player spawn'],['enemy','Enemy'],['erase','Erase']];$('editorEnemy').innerHTML=Object.keys(E.TYPES).filter(x=>x!=='player').map(t=>`<option>${t}</option>`).join('');function editorButtons(){$('tools').innerHTML=editorTools.map(([k,n])=>`<button class="secondary ${k===tool?'active':''}" data-tool="${k}">${n}</button>`).join('');$('tools').querySelectorAll('button').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;editorButtons()})}function drawEditor(){let el=$('editorCanvas'),c=el.getContext('2d');c.setTransform(el.width/custom.width,0,0,el.height/custom.height,0,0);floor(c,custom.width,custom.height);for(let o of custom.obstacles.filter(o=>(o.floor||0)===editorFloor)){if(o.type==='armor_station')drawStation(c,{x:o.x+.5,y:o.y+.5},0);else terrain(c,o,0)}for(let r of custom.ramps||[])if(r.floor===editorFloor||r.to===editorFloor)drawRamp(c,r.x,r.y,r.floor===editorFloor);for(let p of custom.playerSpawnSlots.filter(p=>(p.floor||0)===editorFloor))tankPaint(c,{...p,x:p.x+.5,y:p.y+.5,color:'#347fc5'},1,false);for(let p of custom.enemies.filter(p=>(p.floor||0)===editorFloor))tankPaint(c,{...p,x:p.x+.5,y:p.y+.5,type:p.type,color:E.TYPES[p.type]?.[6]||'#956341'},1,false);c.strokeStyle='#776a512f';c.lineWidth=.025;for(let x=0;x<custom.width;x++){c.beginPath();c.moveTo(x,0);c.lineTo(x,custom.height);c.stroke()}for(let y=0;y<custom.height;y++){c.beginPath();c.moveTo(0,y);c.lineTo(custom.width,y);c.stroke()}}$('editorNight').onchange=()=>{custom.night=$('editorNight').value==='night';};function editorFloors(){$('editorNight').value=custom.night?'night':'day';let n=custom.floorCount||1;editorFloor=Math.min(editorFloor,n-1);$('editorFloor').innerHTML=Array.from({length:n},(_,i)=>`<option value="${i}">Floor ${i+1}</option>`).join('');$('editorFloor').value=editorFloor;$('addFloor').disabled=n>=3;$('removeFloor').disabled=n<=1;} $('editorFloor').onchange=()=>{editorFloor=Number($('editorFloor').value);drawEditor()};$('addFloor').onclick=()=>{custom.floorCount=Math.min(3,(custom.floorCount||1)+1);editorFloor=custom.floorCount-1;custom.ramps??=[];editorFloors();drawEditor()};$('removeFloor').onclick=()=>{let f=(custom.floorCount||1)-1;if(f<1||!confirm('Remove the top floor and its contents?'))return;for(let k of ['obstacles','enemies','playerSpawnSlots'])custom[k]=custom[k].filter(p=>(p.floor||0)!==f);custom.ramps=(custom.ramps||[]).filter(r=>r.to!==f&&r.floor!==f);custom.floorCount=f;editorFloors();drawEditor()};function openEditor(){editorFloor=0;editorFloors();hide('home');hide('editor',false);$('mapName').value=custom.name;editorButtons();drawEditor()}$('edit').onclick=openEditor;$('editorBack').onclick=()=>{hide('editor');hide('home',false)};let lastCell='';function paint(e){let r=$('editorCanvas').getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*custom.width),y=Math.floor((e.clientY-r.top)/r.height*custom.height);if(x<0||y<0||x>=custom.width||y>=custom.height||lastCell===`${x},${y}`)return;lastCell=`${x},${y}`;custom.ramps??=[];if(tool==='ramp'){if(editorFloor>=(custom.floorCount||1)-1){$('editorStatus').textContent='Add a floor above before placing a ramp.';return}let blocked=f=>[...custom.obstacles,...custom.enemies,...custom.playerSpawnSlots].some(p=>(p.floor||0)===f&&x>=p.x&&x<p.x+(p.width||1)&&y>=p.y&&y<p.y+(p.height||1));if(blocked(editorFloor)||blocked(editorFloor+1)||custom.ramps.some(r=>r.x===x&&r.y===y&&(r.floor===editorFloor||r.to===editorFloor||r.floor===editorFloor+1||r.to===editorFloor+1))){$('editorStatus').textContent='Both ramp cells must be empty.';return}custom.ramps.push({x,y,floor:editorFloor,to:editorFloor+1});drawEditor();return}custom.ramps=custom.ramps.filter(r=>!(r.x===x&&r.y===y&&(r.floor===editorFloor||r.to===editorFloor)));custom.obstacles=custom.obstacles.filter(o=>(o.floor||0)!==editorFloor||!(x>=o.x&&x<o.x+o.width&&y>=o.y&&y<o.y+o.height));custom.enemies=custom.enemies.filter(p=>(p.floor||0)!==editorFloor||p.x!==x||p.y!==y);custom.playerSpawnSlots=custom.playerSpawnSlots.filter(p=>(p.floor||0)!==editorFloor||p.x!==x||p.y!==y);let id='c'+editorFloor+'_'+x+'_'+y;if(tool==='player'){if(custom.playerSpawnSlots.length<8)custom.playerSpawnSlots.push({x,y,floor:editorFloor,headingDegrees:0})}else if(tool==='enemy'){if(custom.enemies.length<24)custom.enemies.push({id,type:$('editorEnemy').value,x,y,floor:editorFloor,headingDegrees:180})}else if(tool!=='erase')custom.obstacles.push({id,type:tool,x,y,floor:editorFloor,width:1,height:1,...(['gate','pressure_plate'].includes(tool)?{linkId:'customgate'+editorFloor,openSeconds:8}:{})});drawEditor()}$('editorCanvas').onpointerdown=e=>{lastCell='';$('editorCanvas').setPointerCapture(e.pointerId);paint(e)};$('editorCanvas').onpointermove=e=>{if(e.buttons)paint(e)};function saveMap(){custom.name=$('mapName').value.trim()||'My arena';if(!E.validate(custom)){$('editorStatus').textContent='Invalid map: add a player spawn and keep all objects in bounds.';return false}store.set('mytank-map',custom);$('editorStatus').textContent='Arena saved locally.';return true}$('editorSave').onclick=saveMap;$('editorTest').onclick=()=>{if(saveMap())startSolo(true)};$('editorClear').onclick=()=>{custom={name:'My arena',width:24,height:14,obstacles:[],enemies:[],playerSpawnSlots:[{x:2,y:6,headingDegrees:0}]};editorFloor=0;editorFloors();drawEditor()};$('editorExport').onclick=()=>{$('mapData').value=JSON.stringify(custom)};$('editorImport').onclick=()=>{try{let m=JSON.parse($('mapData').value);if(!E.validate(m))throw Error();custom=m;editorFloor=0;editorFloors();$('mapName').value=m.name;drawEditor();$('editorStatus').textContent='Imported successfully.'}catch{$('editorStatus').textContent='Invalid map JSON.'}};
 let planSession36=null,planPoint36=null,planOriginal36=null,planSize36=null;
 function planBot36(){return planSession36?.tanks.find(t=>t.id===$('planBot36').value)}
