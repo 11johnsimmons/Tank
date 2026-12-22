@@ -29,7 +29,7 @@ window.TankConnection=class {
   ws.onopen=()=>{
    if(this.closed||this.socket!==ws)return;clearTimeout(this.timeout);
    this.readyState=1;this.seq=0;this.state=null;this.actionId=0;this.inputSeq=0;this.actions=[];this.lastInput=null;
-   this.lastCheck=performance.now();this.probeUntil=0;this.simKey=null;this.simAt=performance.now();this.joinPending=!!this.join;this.bufferSince=null;this.awaitingBoard=!!this.stateBeforeDisconnect;this.lastAck=0;this.ackAt=this.lastStateAt=this.lastPacketAt=performance.now();this.resyncAt=null;this.stalled=false;
+   this.prevLiveAt=null;this.lastCheck=performance.now();this.probeUntil=0;this.simKey=null;this.simAt=performance.now();this.joinPending=!!this.join;this.bufferSince=null;this.awaitingBoard=!!this.stateBeforeDisconnect;this.lastAck=0;this.ackAt=this.lastStateAt=this.lastPacketAt=performance.now();this.resyncAt=null;this.stalled=false;
    if(this.join)this.raw(this.join);else this.onopen?.();
    this.ping();clearInterval(this.timer);this.timer=setInterval(()=>this.checkLink(),250);this.lastPing=performance.now();
   };
@@ -53,6 +53,10 @@ window.TankConnection=class {
      this.lastAck=m.state.ackInput;this.ackAt=this.lastPacketAt;
     }
     const s=m.state;
+    if(s.phase==='playing'&&!s.onlinePaused&&!(s.countdown>0)){
+     if(this.prevLiveAt!=null)this.diagnostics.maxGap=Math.max(this.diagnostics.maxGap||0,this.lastPacketAt-this.prevLiveAt);
+     this.prevLiveAt=this.lastPacketAt;
+    }else this.prevLiveAt=null;
     // Network traffic can continue while a relay repeats a stale simulation.
     const key=s.phase==='playing'&&!s.onlinePaused&&Number.isFinite(s.view?.t)
       ?[s.round,s.view.t,s.countdown].join(':'):null;
@@ -90,7 +94,7 @@ window.TankConnection=class {
   const waiting=playing&&Number.isInteger(this.lastAck)&&this.inputSeq>this.lastAck;
   if(!waiting)this.ackAt=now;
   // A full outbound buffer can reject all samples before a sequence is assigned.
-  if(playing&&this.socket.bufferedAmount>=128*1024)this.bufferSince??=now;
+  if(playing&&this.socket.bufferedAmount>4096)this.bufferSince??=now;
   else this.bufferSince=null;
   const inputAge=Math.max(now-this.ackAt,this.bufferSince===null?0:now-this.bufferSince);
   const simAge=playing&&this.simKey!==null?now-this.simAt:0;
@@ -123,6 +127,8 @@ window.TankConnection=class {
    const now=performance.now(),encoded=JSON.stringify(m.input);
    // Do not queue stale samples. A stationary pointer/input only needs a keepalive.
    if(encoded===this.lastInput&&now-this.lastInputAt<120)return;
+   // Never fill the outgoing queue with obsolete joystick samples.
+   if(this.socket?.bufferedAmount>4096)return;
    const seq=this.inputSeq+1;
    if(this.raw({type:'input',seq,input:m.input})){if(this.inputSeq===this.lastAck)this.ackAt=now;
     this.inputSeq=seq;this.lastInput=encoded;this.lastInputAt=now;}return;

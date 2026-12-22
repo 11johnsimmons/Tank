@@ -354,3 +354,26 @@ test('delayed browser wake probes first, drains queued state and preserves the s
  now+=2300;c.checkLink();now+=510;c.checkLink();assert.equal(ws.readyState,3);
  assert.equal(c.diagnostics.lastDrop,'missing updates');
 });
+
+test('bursty 20Hz delivery smooths without hiding a stopped stream and returns to low delay',()=>{
+ const b=new Motion.Buffer();let n=0,at=0,previous=-1,stops=0;
+ const push=ms=>b.push({round:1,t:n++*.05,tanks:[],shots:[]},ms);
+ for(let ms=0;ms<12000;ms+=1000/60){
+  while(at<=ms){push(at);at=Math.ceil(n/3)*150}
+  const time=b.read(ms).t;
+  assert.ok(time>=previous&&time<=b.to.t);
+  if(ms>1000&&time===previous)stops++;
+  previous=time;
+ }
+ assert.equal(stops,0);assert.equal(b.read(14000).t,b.to.t);
+ for(let i=0;i<14;i++)push(14100+i*50);
+ assert.equal(b.delay,.055);
+});
+test('obsolete input samples are dropped on a backed up connection and current controls resume',()=>{
+ let now=0;const c=connection(()=>now),ws=c.socket;
+ ws.bufferedAmount=5000;
+ for(let i=0;i<12;i++){now+=50;c.send(JSON.stringify({type:'input',input:{x:1}}))}
+ assert.equal(c.inputSeq,0);ws.bufferedAmount=0;
+ c.send(JSON.stringify({type:'input',input:{x:-1}}));
+ assert.equal(c.inputSeq,1);assert.equal(ws.sent.at(-1).input.x,-1);
+});

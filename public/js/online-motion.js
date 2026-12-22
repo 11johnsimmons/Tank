@@ -22,7 +22,7 @@
   return result;
  }
  class Buffer{
-  reset(){this.history=[];this.to=null;this.at=0;this.presentT=-Infinity;this.readAt=null;this.delay=.075;this.stable=0;}
+  reset(){this.history=[];this.to=null;this.at=0;this.presentT=-Infinity;this.readAt=null;this.delay=.075;this.stable=0;this.jitter=0;}
   constructor(){this.reset();}
   push(view,now,frozen=false){
    if(!view){this.reset();return;}
@@ -32,11 +32,18 @@
    if(!frozen&&compatible(last,view)&&view.t===last.t){
     this.to=view;this.history[this.history.length-1]=view;return;
    }
-   if(frozen||!compatible(last,view)||view.t<last.t){this.history=[view];this.to=view;this.at=now;this.presentT=view.t;this.readAt=null;return;}
+   if(frozen||!compatible(last,view)||view.t<last.t){this.history=[view];this.to=view;this.at=now;this.presentT=view.t;this.readAt=null;this.delay=.075;this.stable=this.jitter=0;return;}
    // Reserve less interpolation time when packets are regularly spaced.
    const gap=now-this.at;
-   if(gap>68||gap<32){this.stable=0;this.delay=.075}
-   else if(++this.stable>=10)this.delay=.055;
+   // A burst is multiple sequential updates delivered in one browser turn.
+   // Build a small reserve only after repeated gaps. The local tank and
+   // crosshair still use current controls, independent of this clock.
+   if(gap>68||gap<32){
+    this.stable=0;
+    if(gap>85&&gap<500)this.jitter=Math.min(4,this.jitter+1);
+    this.delay=this.jitter>=2?Math.min(.15,Math.max(this.delay,gap/1000)):.075;
+   }else if(++this.stable>=10){this.delay=.055;this.jitter=0}
+
    this.to=view;this.at=now;this.history.push(view);if(this.history.length>12)this.history.shift();
   }
   read(now){
@@ -48,7 +55,11 @@
    let target=ideal;
    if(this.readAt!=null){
     const dt=Math.max(0,now-this.readAt)/1000,expected=this.presentT+dt;
-    if(Math.abs(ideal-expected)<.15)target=expected+clamp(ideal-expected,-dt*.15,dt*.15);
+    if(Math.abs(ideal-expected)<.15){
+     const reserve=this.to.t-this.presentT;
+     const speed=this.jitter>=2&&reserve<.05?.68:.85;
+     target=expected+clamp(ideal-expected,dt*(speed-1),dt*.15);
+    }
    }
    this.readAt=now;target=clamp(target,this.presentT,this.to.t);this.presentT=target;
    for(let i=1;i<a.length;i++)if(a[i].t>=target){

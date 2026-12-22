@@ -177,3 +177,28 @@ for(const count of [3,8,16])test('moving clients with blocked socket and lost re
  ms.sort((a,b)=>a-b);
  console.log({players:count,serverStepP95ms:ms[113].toFixed(2),maxMs:ms.at(-1).toFixed(2)});
 });
+
+test('remote socket pressure skips queued deltas then requests just one fresh board',async t=>{
+ let now=100000;const clock=()=>now,bus=memoryBus(clock);
+ const owner=createHub(bus,{clock,manual:true}),relay=createHub(bus,{clock,manual:true});
+ await Promise.all([owner.start(),relay.start()]);t.after(()=>Promise.all([owner.close(),relay.close()]));
+ const a=new Socket(),b=new Socket();owner.attach(a);relay.attach(b);
+ a.emitPacket({type:'create',wire:48,cfg:{mode:'campaign'}});await drain();
+ b.emitPacket({type:'join',wire:48,code:a.welcome.code});await drain();
+ for(const c of [a,b])c.action(1,'ready',false);
+ await drain();a.action(2,'start');await drain();
+ const tick=async()=>{now+=50;owner.step();relay.step();await drain()};
+ const {seq,full}=b;
+ b.bufferedAmount=20000;
+ for(let i=0;i<10;i++)await tick();
+ assert.equal(b.seq,seq);assert.ok(a.seq>seq);
+ b.bufferedAmount=0;await tick();await tick();
+ assert.equal(b.full,full+1);assert.equal(b.state.countdown,a.state.countdown);
+ assert.equal(b.state.view.own,b.welcome.id);
+});
+test('asynchronous persistence captures the requested tick and still restores old format',async()=>{
+ const {packAsync,unpack}=require('../lib/store');
+ const room={run:{game:{t:3}}};const saved=packAsync(room);
+ room.run.game.t=4;
+ assert.equal(unpack(await saved).room.run.game.t,3);
+});
