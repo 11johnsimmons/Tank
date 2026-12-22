@@ -22,6 +22,7 @@ async function setup(t){
   const host=await client({type:'create',cfg:{mode,maxPlayers:8,startRound:11,...extra},...body});
   assert.deepEqual(host.errors,[]);
   const guest=await client({type:'join',code:host.w.code});
+  if(mode==='team'){host.act('side57',{side:'blue'});guest.act('side57',{side:'red'})}
   for(const p of [host,guest])p.act('ready',{value:false});
   host.act('start');await drain();assert.deepEqual(host.errors,[]);
   const room=hub.rooms.get(host.w.code).r;
@@ -96,12 +97,14 @@ test('survival synchronizes host build, undo, move, expansion, submit and wave r
  assert.equal(guest.state.view.round,11);assert.equal(run.game.obs.filter(o=>o.built).length,2);
 });
 
-test('intermission defaults ready, opt-out stops the clock, last ready restarts five seconds despite reminders',async t=>{
+test('intermission defaults ready, opt-out stops the clock, last ready restarts five seconds after reminder dismissal',async t=>{
  const {start,step}=await setup(t);
- const {room,guest}=await start('campaign',{startRound:25});
+ const {room,guest,host}=await start('campaign',{startRound:25});
  const run=room.run;
  win(run);assert.equal(run.round,26);assert.deepEqual(run.ready,{});
  run.checkpointReminder=run.intelReminder=true;
+ await step();assert.equal(run.countdown,5);
+ for(const key of ['flag','intel'])host.act('dismiss',{key,round:run.round,reminder57:true});
  await step();assert.ok(run.countdown<5);
  guest.act('ready',{value:true});
  for(let i=0;i<21;i++)await step();
@@ -199,7 +202,7 @@ test('solo pre-boss timer respects unready, checkpoint history and earned invent
  assert.equal(run.flags,0);assert.equal(run.intelReports,0);
  S.launch(run);win(run);run.intelReminder=run.checkpointReminder=true;
  run.ready.local=true;for(let i=0;i<330;i++)S.tick(run,{});
- assert.equal(run.countdown,5);run.ready.local=false;
+ assert.equal(run.countdown,5);run.ready.local=false;run.intelReminder=run.checkpointReminder=false;
  for(let i=0;i<300;i++)S.tick(run,{});assert.equal(run.phase,'playing');assert.equal(run.round,30);
  win(run);assert.equal(run.flags,1);assert.equal(run.intelReports,1);
  const restored=S.restore(L,S.snapshot(run));assert.equal(restored.checkpoint.number,5);
@@ -212,4 +215,46 @@ test('repair the old mission picker without awarding unplayed resources',()=>{
  const r=S.restore(L,S.snapshot(run));
  assert.equal(r.flags,0);assert.equal(r.intelReports,0);assert.equal(r.checkpoint.number,5);
  assert.equal(r.checkpoint.round,25);assert.equal(r.checkpoint.previous.round,20);
+});
+
+test('team lobby enforces the middle, capacity and captain order, preserving personal profiles',async t=>{
+ const {client,step}=await setup(t);
+ const a=await client({type:'create',cfg:{mode:'team',maxPlayers:8},profile:{name:'Red',color:'#994444'}});
+ const join=name=>client({type:'join',code:a.w.code,profile:{name,color:'#116611'}});
+ const b=await join('Green'),c=await join('Guest');
+ await step();assert.ok(a.lobby.players.every(p=>!p.team));
+ for(const p of [a,b,c])p.act('ready',{value:false});
+ a.act('start');assert.match(a.errors.pop(),/team/);
+ const side=(p,side)=>p.act('side57',{side});
+ side(b,'red');side(a,'red');side(c,'red');assert.match(c.errors.pop(),/full/);
+ const get=p=>a.lobby.players.find(q=>q.id===p.w.id);
+ assert.equal(get(a).teamName,'Team Green');assert.equal(get(a).color,'#116611');
+ side(b,null);assert.equal(get(a).captain,true);assert.equal(get(a).color,'#994444');
+ side(c,'blue');side(b,'blue');a.act('start');await step();
+ assert.equal(a.state.phase,'playing');assert.equal(a.state.view.floorCount,2);
+});
+test('all campaign tiers preserve valid geometry, enemy targets, spawn clearances and bosses',()=>{
+ for(const map of L)for(let tier=0;tier<4;tier++){
+  const a=E.campaignMap(map,1+tier*2,map.mission),b=E.campaignMap(map,2+tier*2,map.mission);
+  assert.deepEqual(a,b);assert.ok(E.validate(a),map.name);
+  assert.equal(a.width,Math.round(map.width*(1+tier*.1)));
+  assert.equal(a.enemies.length,Math.round(map.enemies.length*(1+tier*.25)),map.name);
+  assert.equal(a.enemies.filter(p=>E.BOSSES[p.type]).length,map.enemies.filter(p=>E.BOSSES[p.type]).length);
+  for(const e of a.enemies.slice(map.enemies.length))assert.ok(a.playerSpawnSlots.every(p=>p.floor||Math.hypot(p.x-e.x,p.y-e.y)>=5));
+ }
+});
+test('two-floor arenas have clear landings and FFA spectating works across floors',()=>{
+ for(const mode of ['team','ffa'])for(const n of [2,8,9,16]){
+  const g=E.create(E.arena(),Array.from({length:n},(_,i)=>({id:'p'+i})),{mode,maxPlayers:16,range:1});
+  assert.equal(g.floorCount,2);assert.equal(g.tanks.length,n);
+  assert.equal(new Set(g.tanks.map(p=>p.x+','+p.y)).size,n);
+  for(const r of g.ramps)assert.ok(E.free(g,r.tx,r.ty));
+  if(mode==='team')continue;
+  const [a,b]=g.tanks;b.x+=g.floorStride;
+  assert.ok(!E.view(g,a.id).tanks.some(t=>t.id===b.id));
+  a.state='destroyed';const view=E.view(g,a.id);
+  assert.equal(view.cfg.visibility,'full');
+  assert.equal([...view.tanks,...view.ghosts].filter(p=>p.state!=='destroyed').length,n-1);
+  assert.notEqual(E.view(g,b.id).cfg.visibility,'full');
+ }
 });
