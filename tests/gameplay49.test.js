@@ -30,7 +30,8 @@ test('Open Sesame: either plate latches on contact in the movement tick and rele
  }
 });
 test('a busy board runs full fuses and chain reactions once while a gate is held',()=>{
- const g=arena(8);Object.assign(g.tanks[0],{x:14.5,y:4.5});
+ const g=arena(8),plate=g.obs.filter(o=>o.type==='pressure_plate').sort((a,b)=>b.x-a.x)[0];
+ Object.assign(g.tanks[0],{x:plate.x+.5,y:plate.y+.5});
  for(let j=0;j<24;j++)g.mines.push({id:++g.uid,x:3+j%6*.22,y:11.8+Math.floor(j/6)*.22,at:0,end:j?7.5:7,owner:'p0',team:'players'});
  g.mines.push({id:++g.uid,x:22.5,y:5.5,at:0,end:7.5,owner:'p0',team:'players'});
  const effects=new Set();
@@ -193,6 +194,7 @@ test('two to three players across intermission, co-host authorization and repeat
   for(const p of [h,b,c])assert.ok(!r.run.ready[p.welcome.id]);
   if(j%2===0)h.sendGame({type:'skip'});
   else {
+   for(const key of ['flag','intel'])h.sendGame({type:'dismiss',key,round:r.run.round,reminder57:true});
    for(let tick=0;tick<299;tick++)S.tick(r.run,{});
    assert.equal(r.run.phase,'intermission');
    S.tick(r.run,{});

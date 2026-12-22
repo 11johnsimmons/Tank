@@ -246,8 +246,8 @@ test('all campaign tiers preserve valid geometry, enemy targets, spawn clearance
 test('two-floor arenas have clear landings and FFA spectating works across floors',()=>{
  for(const mode of ['team','ffa'])for(const n of [2,8,9,16]){
   const g=E.create(E.arena(),Array.from({length:n},(_,i)=>({id:'p'+i})),{mode,maxPlayers:16,range:1});
-  assert.equal(g.floorCount,2);assert.equal(g.tanks.length,n);
-  assert.equal(new Set(g.tanks.map(p=>p.x+','+p.y)).size,n);
+  assert.equal(g.floorCount,2);const total=n+(mode==='team'?n%2:0);assert.equal(g.tanks.length,total);
+  assert.equal(new Set(g.tanks.map(p=>p.x+','+p.y)).size,total);
   for(const r of g.ramps)assert.ok(E.free(g,r.tx,r.ty));
   if(mode==='team')continue;
   const [a,b]=g.tanks;b.x+=g.floorStride;

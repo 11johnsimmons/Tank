@@ -28,7 +28,7 @@ test('Campaign and Classic stay capped at eight, public competitive limits are s
   }
  }
 });
-test('large boards are valid, separated and symmetric, and small matches keep their original arena',()=>{
+test('large boards are valid, separated and symmetric, and both arena sizes have two floors',()=>{
  for(const mode of ['team','ffa']){
   assert.equal(E.validate(E.arena(16,mode)),true);
   for(let n=2;n<=16;n++){
@@ -36,7 +36,7 @@ test('large boards are valid, separated and symmetric, and small matches keep th
    const run=S.start(levels,roster(n),cfg);S.launch(run);
    const g=run.game;
    assert.equal(g.tanks.length,n+(mode==='team'?n%2:0));
-   assert.equal(g.w,n>8?32:24);
+   assert.equal(g.floorWidth,n>8?32:24);assert.equal(g.floorCount,2);
    if(n===16)assert.equal(new Set(g.tanks.map(t=>t.team)).size,mode==='team'?2:16);
    if(mode==='team')assert.equal(g.tanks.filter(t=>t.team==='red').length,g.tanks.length/2);
    for(const t of g.tanks){
@@ -45,10 +45,7 @@ test('large boards are valid, separated and symmetric, and small matches keep th
    }
    if(n===16){
     assert.equal(new Set(g.tanks.map(t=>t.callsign)).size,mode==='team'?8:16);
-    for(let i=0;i<16;i+=2){
-     assert.equal(g.tanks[i].x+g.tanks[i+1].x,g.w);
-     assert.equal(g.tanks[i].y+g.tanks[i+1].y,g.h);
-    }
+    for(const t of g.tanks)assert.ok(g.tanks.some(u=>u.x+t.x===g.floorWidth&&u.y+t.y===g.h));
    }
   }
  }
@@ -92,8 +89,11 @@ test('one room, 16 connections, three relays, input acknowledgments, pause, resy
  await drain();assert.equal(host.lobby.players.filter(p=>!p.ai).length,16);
  const overflow=new Socket();hubs[2].attach(overflow);overflow.emitPacket({type:'join',wire:48,code});await drain();
  assert.match(overflow.error,/full/);overflow.close();
- for(const s of sockets)s.action(1,'ready',false);
- await drain();host.action(2,'start');await drain();
+ for(const [j,s] of sockets.entries()){
+  s.emitPacket({type:'action',id:1,message:{type:'side57',side:j%2?'red':'blue'}});
+  s.action(2,'ready',false);
+ }
+ await drain();host.action(3,'start');await drain();
  const item=hubs[0].rooms.get(code),game=item.r.run.game;
  assert.equal(game.tanks.length,16);assert.equal(hubs.reduce((a,h)=>a+h.rooms.size,0),1);
  async function tick(ms=50){now+=ms;for(const h of hubs)h.step();await drain()}
@@ -112,12 +112,12 @@ test('one room, 16 connections, three relays, input acknowledgments, pause, resy
  }
  const initial=host.full;sockets[3].emitPacket({type:'resync'});await drain();
  assert.equal(host.full,initial);assert.equal(sockets[3].full,initial+1);
- host.action(3,'pause');await drain();const frozen=game.t;
+ host.action(4,'pause');await drain();const frozen=game.t;
  await tick(300);assert.equal(game.t,frozen);assert.ok(sockets.every(s=>s.state.onlinePaused));
  const old=sockets[15];old.close();await drain();
  const next=new Socket();hubs[1].attach(next);next.emitPacket({type:'join',wire:48,code,token:old.welcome.token});await drain();
  assert.equal(next.state.view.own,old.welcome.id);assert.equal(next.state.onlinePaused,true);
- host.action(4,'resume');await drain();assert.equal(next.state.countdown,5);
+ host.action(5,'resume');await drain();assert.equal(next.state.countdown,5);
 });
 test('compare application payloads for the same 16 moving and firing players over 120 snapshots',()=>{
  const run=S.start(levels,roster(16),cleanConfig({mode:'team',visibility:'full',maxPlayers:16}));
@@ -147,7 +147,10 @@ for(const count of [3,8,16])test('moving clients with blocked socket and lost re
  h.emitPacket({type:'create',wire:48,cfg:{mode:count===16?'team':'campaign',visibility:'shared',maxPlayers:count}});
  await drain();const code=h.welcome.code;
  for(const c of clients.slice(1))c.emitPacket({type:'join',wire:48,code});
- await drain();for(const c of clients)c.action(1,'ready',false);await drain();h.action(2,'start');await drain();
+ await drain();for(const [j,c] of clients.entries()){
+  if(count===16)c.emitPacket({type:'action',id:1,message:{type:'side57',side:j%2?'red':'blue'}});
+  c.action(count===16?2:1,'ready',false);
+ }await drain();h.action(count===16?3:2,'start');await drain();
  const r=owner.rooms.get(code).r;r.run.countdown=0;
  let lost=false,requested=false;
  const receive=guest.send.bind(guest);

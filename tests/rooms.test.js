@@ -43,7 +43,11 @@ test('all supported modes survive cross-instance JSON persistence',async()=>{
  const host=await a.connect({type:'create',cfg:{mode,maxPlayers:2},profile:{name:'Alpha'}},'ip');
  const guest=await b.connect({type:'join',code:host.packets[0].code,profile:{name:'Bravo'}},'ip2');
  now+=180;await Promise.all([a.poll({connection:host.connection,actions:[{id:1,message:{type:'ready',value:false}}]}),b.poll({connection:guest.connection,actions:[{id:1,message:{type:'ready',value:false}}]})]);
- now+=180;await a.poll({connection:host.connection,actions:[{id:2,message:{type:'start'}}]});
+ if(mode==='team'){
+  now+=180;await a.poll({connection:host.connection,actions:[{id:2,message:{type:'side57',side:'blue'}}]});
+  await b.poll({connection:guest.connection,actions:[{id:2,message:{type:'side57',side:'red'}}]});
+ }
+ now+=180;await a.poll({connection:host.connection,actions:[{id:mode==='team'?3:2,message:{type:'start'}}]});
  for(let i=0;i<32;i++){now+=180;await a.poll({connection:host.connection,input:{x:0,y:0,aim:0}})}
  const game=(await store.get(host.packets[0].code)).room.run.game;
  assert.ok(game.t>0);assert.ok(game.tanks.some(t=>t.id===guest.packets[0].id));
