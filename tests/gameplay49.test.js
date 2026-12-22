@@ -402,3 +402,27 @@ test('live player armor steps down from five hits with a clear emblem and no tra
   if(hp>1)E.hit(g,tank,{team:'enemy',owner:'e0'});
  }
 });
+
+test('repeated large round openings preserve aim and stagger initial AI decisions',()=>{
+ const players=Array.from({length:8},(_,i)=>({id:'p'+i}));
+ const run=S.start(levels,players,{mode:'campaign',planner36:false});
+ for(const round of [89,90]){
+  run.round=round;S.launch(run);
+  const g=run.game,bots=g.tanks.filter(t=>t.ai);
+  const positions=()=>g.tanks.map(t=>[t.x,t.y]);
+  const initial=positions();
+  for(let i=0;i<300;i++)S.tick(run,{p0:{aim:1.23,x:1,fire:true}});
+  assert.equal(run.countdown,0);assert.equal(g.t,0);
+  assert.equal(g.tanks.find(t=>t.id==='p0').aim,1.23);
+  assert.deepEqual(positions(),initial);assert.equal(g.shots.length,0);
+  assert.ok(bots.length>1);
+  const pending=new Set(bots);
+  for(let i=0;i<6;i++){
+   S.tick(run,{});
+   const decided=[...pending].filter(t=>t.think>6*E.DT);
+   assert.ok(decided.length<=Math.ceil(bots.length/6));
+   for(const t of decided)pending.delete(t);
+  }
+  assert.equal(pending.size,0);
+ }
+});
