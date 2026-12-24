@@ -97,7 +97,7 @@ function createService(options={}){
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://localhost');
     try{
-      if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{ok:true,version:'0.45.0-beta.1'});
+      if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{ok:true,version:require('../package.json').version});
       if(req.method==='GET'&&url.pathname==='/api/events'){const c=connections.get(url.searchParams.get('connection'));if(!c)return json(res,401,{error:'Connection expired. Rejoin your lobby.'});return attach(c,res)}
       if(req.method==='POST'&&url.pathname.startsWith('/api/')){
         if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return json(res,415,{error:'JSON required.'});
