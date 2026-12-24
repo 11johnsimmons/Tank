@@ -125,7 +125,7 @@ test('two connected level 11 players see the same gate, pause, fuse and blast af
  // The missile hits the simultaneous bomb at the muzzle under normal collision rules.
  assert.equal(g.tanks[0].stats.shots,1);assert.ok(g.fx.some(f=>f.kind==='minePlaced'));
  b.action({type:'trigger',kind:'mine',input:{}});b.flush();
- await advance();assert.equal(b.state.view.mines.length,1);
+ await advance();assert.equal(g.mines.length,1);assert.equal(b.state.view.ownMines,1);
  h.action({type:'pause'});h.flush();const frozen=g.t;
  for(let j=0;j<20;j++)await advance();
  assert.equal(g.t,frozen);assert.ok(h.state.onlinePaused&&b.state.onlinePaused);
@@ -136,7 +136,7 @@ test('two connected level 11 players see the same gate, pause, fuse and blast af
   await advance();
   for(const c of [h,b]){
    assert.equal(gate(c.state.view).open,gate(g).open);
-   assert.equal(c.state.view.mines.length,g.mines.length);
+   assert.equal(JSON.stringify(c.state.view.mines.map(m=>m.id)),JSON.stringify(E.view(g,c.state.view.own).mines.map(m=>m.id)));
    if(c.state.view.fx.some(f=>f.kind==='bombBlast'&&f.x===secondMine.x&&f.y===secondMine.y))seen.add(c);
   }
  }

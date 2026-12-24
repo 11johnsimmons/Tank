@@ -91,6 +91,54 @@
         "y": 10,
         "width": 2,
         "height": 4
+      },
+      {
+        "id": "junction-cover63-11",
+        "type": "solid_wall",
+        "x": 8,
+        "y": 11,
+        "width": 3,
+        "height": 1
+      },
+      {
+        "id": "junction-cover63-12",
+        "type": "solid_wall",
+        "x": 29,
+        "y": 12,
+        "width": 3,
+        "height": 1
+      },
+      {
+        "id": "junction-cover63-13",
+        "type": "glass_wall",
+        "x": 15,
+        "y": 0,
+        "width": 1,
+        "height": 2
+      },
+      {
+        "id": "junction-cover63-14",
+        "type": "glass_wall",
+        "x": 24,
+        "y": 22,
+        "width": 1,
+        "height": 2
+      },
+      {
+        "id": "junction-cover63-15",
+        "type": "solid_wall",
+        "x": 10,
+        "y": 20,
+        "width": 3,
+        "height": 1
+      },
+      {
+        "id": "junction-cover63-16",
+        "type": "solid_wall",
+        "x": 27,
+        "y": 3,
+        "width": 3,
+        "height": 1
       }
     ],
     "playerSpawnSlots": [
@@ -290,10 +338,6 @@
         "y": 11
       },
       {
-        "x": 8,
-        "y": 11
-      },
-      {
         "x": 11,
         "y": 11
       },
@@ -403,10 +447,6 @@
       },
       {
         "x": 8,
-        "y": 20
-      },
-      {
-        "x": 11,
         "y": 20
       },
       {
@@ -539,6 +579,70 @@
         "y": 9,
         "width": 2,
         "height": 6
+      },
+      {
+        "id": "citadel-cover63-11",
+        "type": "solid_wall",
+        "x": 8,
+        "y": 5,
+        "width": 1,
+        "height": 3
+      },
+      {
+        "id": "citadel-cover63-12",
+        "type": "solid_wall",
+        "x": 29,
+        "y": 16,
+        "width": 1,
+        "height": 3
+      },
+      {
+        "id": "citadel-cover63-13",
+        "type": "solid_wall",
+        "x": 15,
+        "y": 10,
+        "width": 2,
+        "height": 2
+      },
+      {
+        "id": "citadel-cover63-14",
+        "type": "solid_wall",
+        "x": 21,
+        "y": 12,
+        "width": 2,
+        "height": 2
+      },
+      {
+        "id": "citadel-cover63-15",
+        "type": "breakable_wall",
+        "x": 7,
+        "y": 19,
+        "width": 3,
+        "height": 1
+      },
+      {
+        "id": "citadel-cover63-16",
+        "type": "breakable_wall",
+        "x": 28,
+        "y": 4,
+        "width": 3,
+        "height": 1
+      },
+      {
+        "id": "citadel-cover63-17",
+        "type": "glass_wall",
+        "x": 9,
+        "y": 12,
+        "width": 1,
+        "height": 2
+      },
+      {
+        "id": "citadel-cover63-18",
+        "type": "glass_wall",
+        "x": 28,
+        "y": 10,
+        "width": 1,
+        "height": 2
       }
     ],
     "playerSpawnSlots": [
@@ -682,10 +786,6 @@
         "y": 5
       },
       {
-        "x": 8,
-        "y": 5
-      },
-      {
         "x": 11,
         "y": 5
       },
@@ -883,10 +983,6 @@
       },
       {
         "x": 26,
-        "y": 17
-      },
-      {
-        "x": 29,
         "y": 17
       },
       {
@@ -1051,6 +1147,70 @@
         "y": 9,
         "width": 2,
         "height": 4
+      },
+      {
+        "id": "harbor-cover63-11",
+        "type": "glass_wall",
+        "x": 11,
+        "y": 6,
+        "width": 3,
+        "height": 1
+      },
+      {
+        "id": "harbor-cover63-12",
+        "type": "glass_wall",
+        "x": 26,
+        "y": 15,
+        "width": 3,
+        "height": 1
+      },
+      {
+        "id": "harbor-cover63-13",
+        "type": "solid_wall",
+        "x": 15,
+        "y": 9,
+        "width": 1,
+        "height": 3
+      },
+      {
+        "id": "harbor-cover63-14",
+        "type": "solid_wall",
+        "x": 24,
+        "y": 10,
+        "width": 1,
+        "height": 3
+      },
+      {
+        "id": "harbor-cover63-15",
+        "type": "breakable_wall",
+        "x": 4,
+        "y": 10,
+        "width": 2,
+        "height": 1
+      },
+      {
+        "id": "harbor-cover63-16",
+        "type": "breakable_wall",
+        "x": 34,
+        "y": 11,
+        "width": 2,
+        "height": 1
+      },
+      {
+        "id": "harbor-cover63-17",
+        "type": "solid_wall",
+        "x": 18,
+        "y": 1,
+        "width": 3,
+        "height": 1
+      },
+      {
+        "id": "harbor-cover63-18",
+        "type": "solid_wall",
+        "x": 19,
+        "y": 20,
+        "width": 3,
+        "height": 1
       }
     ],
     "playerSpawnSlots": [
@@ -1287,10 +1447,6 @@
       },
       {
         "x": 29,
-        "y": 11
-      },
-      {
-        "x": 35,
         "y": 11
       },
       {
