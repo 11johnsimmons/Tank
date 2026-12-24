@@ -9,7 +9,7 @@ test('built static files and local HTTP service support two independent clients'
  const base='http://127.0.0.1:'+server.address().port;
  const request=async body=>{const r=await fetch(base+'/api/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return{status:r.status,data:await r.json()}};
  const page=await fetch(base+'/');assert.equal(page.status,200);const html=await page.text();
- const paths=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);assert.equal(paths.length,10);assert.ok(paths.includes('/js/badges55.js'));assert.ok(paths.includes('/generated/campaign-transfer.js'));assert.ok(paths.includes('/generated/wire.js'));assert.ok(paths.includes('/js/online-motion.js'));
+ const paths=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);assert.equal(paths.length,11);assert.ok(paths.includes('/generated/battlefields.js'));assert.ok(paths.includes('/js/badges55.js'));assert.ok(paths.includes('/generated/campaign-transfer.js'));assert.ok(paths.includes('/generated/wire.js'));assert.ok(paths.includes('/js/online-motion.js'));
  for(const path of paths){const r=await fetch(base+path);assert.equal(r.status,200,path);assert.ok((await r.text()).length>100);}
  const music=await fetch(base+'/assets/music/shadows.mp3');assert.equal(music.status,200);assert.equal(music.headers.get('content-type'),'audio/mpeg');
  assert.equal((await (await fetch(base+'/api/room')).json()).ok,true);
