@@ -22,7 +22,7 @@ async function setup(t){
   const host=await client({type:'create',cfg:{mode,maxPlayers:8,startRound:11,...extra},...body});
   assert.deepEqual(host.errors,[]);
   const guest=await client({type:'join',code:host.w.code});
-  if(mode==='team'){host.act('side57',{side:'blue'});guest.act('side57',{side:'red'})}
+  if(mode==='team'||mode==='custom'&&extra.customRule==='team'){host.act('side57',{side:'blue'});guest.act('side57',{side:'red'})}
   for(const p of [host,guest])p.act('ready',{value:false});
   host.act('start');await drain();assert.deepEqual(host.errors,[]);
   const room=hub.rooms.get(host.w.code).r;
