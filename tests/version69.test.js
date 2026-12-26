@@ -40,7 +40,7 @@ test('search and destroy instructions differ for attackers and defenders',()=>{
 test('briefing and round result rendering use correct viewer outcome and competitive roster',()=>{
  const source=fs.readFileSync(require.resolve('../public/js/game.js'),'utf8'),nodes={};
  const $=id=>nodes[id]??={hidden:false,dataset:{},innerHTML:'',classList:{toggle(){}},querySelector:()=>null};
- const ctx={$,me:'right',online:false,local:null,esc:s=>String(s),playerButton54:p=>p.name,readiness54:()=>'',window:{}};
+ const ctx={$,me:'right',online:false,local:null,paused:false,esc:s=>String(s),playerButton54:p=>p.name,readiness54:()=>'',window:{}};
  const render=vm.runInNewContext(source.slice(source.indexOf('function palette69'),source.indexOf('function syncUI'))+'matchScreen69',ctx);
  const r=S.start(L,[{...players[0],color:'#123456'},{...players[1]}],cfg);
  render(S.state(r,'right'));assert.match($('matchScreen69').innerHTML,/CAPTURE|Capture the Flag/);assert.match($('matchScreen69').innerHTML,/teamGrid69/);
