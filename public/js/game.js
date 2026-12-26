@@ -155,7 +155,8 @@ function drawHullPlate59(ctx,plate,dark){
  ctx.restore();
 }
 function enemyLabel65(t,team){
- if(t.human65&&online&&team!=null&&t.team!==team){
+ const competitive=['team','ffa'].includes(latest?.view?.cfg?.mode);
+ if(team!=null&&t.team!==team&&((competitive&&t.type==='player')||(t.human65&&online))){
  const color=t.color||'#b33131',own=latest?.view?.teamColor65||'';
  return {label:t.name||t.nick||'Player',color:color.toLowerCase()===own.toLowerCase()?'#b33131':color};
  }
