@@ -27,7 +27,9 @@ function createService(options={}){
     if(body.type==='create'){
       if(rooms.size>=100)throw Error('Server is busy. Try again in a moment.');
       const cfg=cleanConfig(body.cfg),code=newCode();
-      r={code,cfg,host:null,members:new Map(),ready:{},chat:[],lastActive:clock(),run:null,sendAt:0};
+      const T=require('../lib/campaign-transfer'),saved=cfg.mode==='campaign'?T.clean(body.progress,cfg.startRound,campaign.length):null;
+      if(cfg.mode==='campaign'&&!T.canStart66(cfg.startRound,body.campaignHighest66,saved,campaign.length))throw Error('Mission locked. Complete the preceding campaign missions first.');
+      r={code,cfg,saved,host:null,members:new Map(),ready:{},chat:[],lastActive:clock(),run:null,sendAt:0};
       rooms.set(code,r);
     }else if(body.type==='join'){
       r=rooms.get(str(body.code,12).toUpperCase());if(!r)throw Error('Lobby code not found or expired.');
@@ -62,7 +64,7 @@ function createService(options={}){
       case 'resume': if(!host&&!p.coHost)deny();if(P.pauseRoom(r,members(r),false))sendState(r);break;
       case 'input': if(run?.phase==='playing'&&!r.paused){p.input=cleanInput(m.input);p.inputAt=now;}break;
       case 'ready': if(!run||run.phase==='intermission'){const ready=run?.ready||r.ready;ready[p.id]=m.value===true;if(run){run.countdown=5;sendState(r)}else broadcastLobby(r)}break;
-      case 'start': if(!host)deny();if(run)break;if(!allReady(r))throw Error('Everyone must be ready before starting.');r.run=S.start(campaign,memberPlayers(r),r.cfg,null);r.run.onlineMatch=true;r.run.ready={};S.launch(r.run);sendState(r);break;
+      case 'start': if(!host)deny();if(run)break;if(!allReady(r))throw Error('Everyone must be ready before starting.');r.run=S.start(campaign,memberPlayers(r),r.cfg,null);require('../lib/progress').apply(r.run,r.saved);delete r.saved;r.run.onlineMatch=true;r.run.ready={};S.launch(r.run);sendState(r);break;
       case 'skip': if(!host)deny();if(!r.paused&&run?.phase==='intermission'&&allReady(r)){S.confirmIntermission(run);sendState(r)}break;
       case 'checkpoint': if(!host)deny();if(run?.phase==='intermission'&&S.setCheckpoint(run))sendState(r);break;
       case 'skipBonus': if(!host)deny();if(!r.paused&&run&&S.skipBonus(run)){run.ready=Object.fromEntries(members(r).map(q=>[q.id,true]));sendState(r)}break;

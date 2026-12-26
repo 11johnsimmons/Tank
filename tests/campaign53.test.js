@@ -19,7 +19,7 @@ async function setup(t){
   hub.attach(s);send({...body,wire:48});await drain();return s;
  }
  async function start(mode,extra={},body={}){
-  const host=await client({type:'create',cfg:{mode,maxPlayers:8,startRound:11,...extra},...body});
+  const host=await client({type:'create',cfg:{mode,maxPlayers:8,startRound:11,...extra},campaignHighest66:mode==='campaign'?(extra.startRound??11)-1:undefined,...body});
   assert.deepEqual(host.errors,[]);
   const guest=await client({type:'join',code:host.w.code});
   if(mode==='team'||mode==='custom'&&extra.customRule==='team'){host.act('side57',{side:'blue'});guest.act('side57',{side:'red'})}
@@ -35,7 +35,7 @@ async function setup(t){
 function win(run){
  run.countdown=0;run.game.result={winner:'players',stats:[]};S.tick(run,{});
 }
-test('every campaign mission loads directly, invalid selections reset and noncampaign ignores the picker',()=>{
+test('campaign engine can initialize any previously unlocked mission; invalid selections reset and noncampaign ignores the picker',()=>{
  const {cleanConfig}=require('../lib/validate');
  for(let n=1;n<=L.length;n++){
   const cfg=cleanConfig({mode:'campaign',startRound:n}),r=S.start(L,[{id:'p1'},{id:'p2'}],cfg);
@@ -56,9 +56,9 @@ test('host mission 11, win, save mission 12 in the bound browser slot, reload, s
  const source=fs.readFileSync(require.resolve('../public/js/game.js'),'utf8'),db=new Map();
  const ctx={S,L,CampaignTransfer:T,mode:'campaign',online:true,me:host.w.id,lobbyData:host.lobby,
   localStorage:{setItem:(k,v)=>db.set(k,v)},room:'TEST53',campaignOpened53:1,SLOT_KEY41:'slot-',slotIndex41:{slots:[{id:'john',name:'John'}]},
-  activeSlot41:()=>({id:'another'}),slotSave41:()=>null,state:host.state};
+  activeSlot41:()=>({id:'another'}),slotSave41:()=>null,SLOTS41:'slots',reachedHighest66:(slot,snap)=>T.unlockedMission66(slot.highest,snap?.run,L.length)-1,state:host.state};
  vm.runInNewContext(source.slice(source.indexOf('let boundSlot53='),source.indexOf("$('save53').onclick"))+"boundSlot53='john';saveOnline53(state,false);saveOnline53(state,true);this.notice=saveNotice53",ctx);
- assert.match(ctx.notice,/Saved John · Mission 12/);assert.equal(db.size,1);
+ assert.match(ctx.notice,/Saved John · Mission 12/);assert.equal(db.size,2);assert.equal(JSON.parse(db.get('slots')).slots[0].highest,11);
  const restored=S.restore(L,JSON.parse(db.get('slot-john')));assert.equal(restored.round,12);
  const next=await start('campaign',{startRound:12},{progress:T.capture(restored,'local',L.length)});
  assert.notEqual(next.room.code,room.code);assert.equal(next.room.run.game.round,12);
@@ -285,4 +285,14 @@ test('a campaign adjusts to a departing player at the next launch',async t=>{
  assert.equal(room.run.game.floorWidth,Math.round(L[1].width*1.1));
  win(room.run);await step();host.act('skip');
  assert.equal(room.run.game.floorWidth,L[2].width);assert.equal(room.run.players.length,2);
+});
+
+test('online host cannot skip locked missions and can select a previously reached mission',async t=>{
+ const {client}=await setup(t);
+ const locked=await client({type:'create',cfg:{mode:'campaign',startRound:7}});
+ assert.equal(locked.w,undefined);assert.match(locked.errors[0],/mission locked/i);
+ const allowed=await client({type:'create',cfg:{mode:'campaign',startRound:7},campaignHighest66:6});
+ assert.ok(allowed.w);assert.equal(allowed.lobby.cfg.startRound,7);
+ const past=await client({type:'create',cfg:{mode:'campaign',startRound:2},campaignHighest66:6});
+ assert.ok(past.w);
 });
