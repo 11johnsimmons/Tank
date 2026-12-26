@@ -630,7 +630,10 @@ function palette69(p,fallback='#376653'){
  const l=c=>{const a=c.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return a[0]*.2126+a[1]*.7152+a[2]*.0722;};
  // Very light hulls look better with a strong, darker accent banner.
  const bg=l(main)>.82&&accent&&l(accent)<.7?accent:main;
- return {bg,fg:l(bg)>.179?'#111713':'#ffffff',accent:accent||main};
+ // Use the actual contrast ratio against the selected hull or accent.
+ const lum=l(bg),dark=l('#111713');
+ const fg=(lum+.05)/(dark+.05)>=4.5?'#111713':1.05/(lum+.05)>=4.5?'#ffffff':'#000000';
+ return {bg,fg,accent:accent||main};
 }
 function missionObjectives69(b,side){
  if(b.mode==='team'){
@@ -647,7 +650,7 @@ function missionObjectives69(b,side){
 }
 const briefingNames69={tdm:'Team Deathmatch',frontlines:'Front Lines',ctf:'Capture the Flag',snd:'Search & Destroy',team:'Team Battle',ffa:'Free-for-All',campaign:'Campaign',survival:'Survival',classic:'Classic',custom:'Custom Game'};
 function matchScreen69(r){
- const b=r.briefing69,s=r.matchSummary69,opening=r.phase==='playing'&&!!b&&r.countdown>0&&!local?.planning36;
+ const b=r.briefing69,s=r.matchSummary69,opening=r.phase==='playing'&&!!b&&r.countdown>0&&!local?.planning36&&!paused&&!r.onlinePaused;
  const overlay=$('opening69'),el=$(opening?'openingContent69':'matchScreen69');
  overlay.hidden=!opening;if(opening)$('matchScreen69').hidden=true;
  const shown=opening||r.phase!=='playing'&&!!(b||s);el.hidden=!shown;
