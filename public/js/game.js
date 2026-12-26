@@ -623,6 +623,73 @@ function prep57(r){
   else{local[key==='flag'?'checkpointReminder':'intelReminder']=false;local.countdown=5;persistCampaign();latest=S.state(local,me);syncUI(latest)}
  };
 }
+// === Match briefing and round summary ===
+function palette69(p,fallback='#376653'){
+ const clean=c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)?c:null;
+ const main=clean(p?.color)||fallback,accent=clean(p?.secondary);
+ const l=c=>{const a=c.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return a[0]*.2126+a[1]*.7152+a[2]*.0722;};
+ // Very light hulls look better with a strong, darker accent banner.
+ const bg=l(main)>.82&&accent&&l(accent)<.7?accent:main;
+ return {bg,fg:l(bg)>.179?'#111713':'#ffffff',accent:accent||main};
+}
+function missionObjectives69(b,side){
+ if(b.mode==='team'){
+  if(b.teamMode==='ctf')return ['Capture the opposing flag and bring it home.','Defend your flag; recover it if stolen.','First team to 3 captures wins.'];
+  if(b.teamMode==='snd')return side===b.attack?['Attack: plant the bomb at site A or B.','Protect it until detonation.','Eliminate defenders if the opportunity arises.']:['Defend both bomb sites.','Defuse the bomb if planted.','Prevent the attackers from winning before time expires.'];
+  if(b.teamMode==='frontlines')return ['Eliminate opponents; first to 20 points wins.','Respawn at your base with brief protection.','Avoid self-eliminations: they cost your team a point.'];
+  if(b.teamMode==='tdm')return ['Eliminate opponents; first to 20 points wins.','Respawn throughout the battlefield.','Avoid self-eliminations: they cost your team a point.'];
+  return ['Eliminate the opposing squad.','Protect your teammates and be the last team standing.'];
+ }
+ if(b.mode==='ffa')return ['Eliminate every other tank.','Be the last tank standing.'];
+ if(b.sourceMode==='survival')return ['Clear the incoming enemy wave.','Keep your squad alive; expand the battlefield after victory.'];
+ if(b.sourceMode==='classic')return ['Destroy all enemy tanks.','Survive and advance to the next mission.'];
+ return ['Destroy the enemy tanks and clear the mission.','Protect your squad and preserve armor for the next mission.'];
+}
+const briefingNames69={tdm:'Team Deathmatch',frontlines:'Front Lines',ctf:'Capture the Flag',snd:'Search & Destroy',team:'Team Battle',ffa:'Free-for-All',campaign:'Campaign',survival:'Survival',classic:'Classic',custom:'Custom Game'};
+function matchScreen69(r){
+ const b=r.briefing69,s=r.matchSummary69,opening=r.phase==='playing'&&!!b&&r.countdown>0&&!local?.planning36;
+ const overlay=$('opening69'),el=$(opening?'openingContent69':'matchScreen69');
+ overlay.hidden=!opening;if(opening)$('matchScreen69').hidden=true;
+ const shown=opening||r.phase!=='playing'&&!!(b||s);el.hidden=!shown;
+ if(opening)$('openingCount69').textContent='Starting in '+Math.ceil(r.countdown-1e-8)+'s';
+ const competitive=['team','ffa'].includes(b?.mode||s?.mode);
+ $('intermission').classList.toggle('match69',shown);$('intermission').classList.toggle('competitive69',shown&&competitive&&!opening);
+ if(!shown)return;
+ const players=r.players||[],sig=JSON.stringify([b,s,players,r.ready,r.phase,r.host,r.coHosts,me,online]);
+ if(el.dataset.sig===sig)return;el.dataset.sig=sig;
+ const style=p=>{const c=palette69(p);return `--team69:${c.bg};--ink69:${c.fg};--accent69:${c.accent}`;};
+ const titleFor=(x,side)=>x.find(p=>p.captain)?.teamName||x[0]?.teamName||(side==='blue'?'Left team':side==='red'?'Right team':'Your squad');
+ const header=(name,p,sub='')=>`<div class="teamHeading69" style="${style(p)}"><strong>${esc(name)}</strong>${sub?'<small>'+esc(sub)+'</small>':''}</div>`;
+ const row=p=>`<div class="briefPlayer69"><span class="swatch69" style="background:${palette69(p).bg}"></span><span>${opening?esc(p.name)+(p.ai?' (AI)':''):playerButton54(p,r)}${p.captain?' <small>Captain</small>':''}</span>${opening?'':readiness54(p,r.ready,r.phase==='intermission')}</div>`;
+ const objectives=(b,side)=>'<ul class="objective69">'+missionObjectives69(b,side).map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+ let briefing='';
+ if(b){
+  const title=briefingNames69[b.teamMode]||briefingNames69[b.sourceMode]||briefingNames69[b.mode]||'Match';
+  const panel=(ps,side)=>`<section class="teamPanel69">${header(titleFor(ps,side),ps.find(p=>p.captain)||ps[0]||{color:side==='red'?'#b94d48':'#347fc5'},ps.some(p=>p.id===me)?'YOUR TEAM':side?'OPPOSING TEAM':'')}${ps.map(row).join('')||'<p>No players assigned</p>'}<h4>Objectives</h4>${objectives(b,side)}</section>`;
+  let units=b.mode==='team'?'<div class="teamGrid69">'+['blue','red'].map(side=>panel(players.filter(p=>p.team===side),side)).join('')+'</div>':b.mode==='ffa'?'<div class="teamPanel69"><h4>Competitors</h4><div class="ffaGrid69">'+players.map(row).join('')+'</div><h4>Objectives</h4>'+objectives(b)+'</div>':panel(players,null);
+  briefing=`<div class="briefHead69"><small>${b.sourceMode==='survival'?'WAVE':competitive?'ROUND':'MISSION'} ${b.round} · ${esc((!opening&&b.sourceMode==='classic'?window.CLASSIC40?.[b.round-1]?.name:null)||b.name||'Battlefield')}</small><h2>${esc(title)}</h2>${b.mode==='team'?'<p>'+players.filter(p=>p.team==='blue').length+' vs '+players.filter(p=>p.team==='red').length+'</p>':''}${['team','ffa'].includes(b.sourceMode)?'<p><small>Pressure plates open timed gates. Open routes remain available.</small></p>':''}</div>${units}`;
+ }
+ let result='';
+ if(s){
+  const winner=s.mode==='team'?s.players.find(p=>p.team===s.winner&&p.captain)||s.players.find(p=>p.team===s.winner):s.mode==='ffa'?s.players.find(p=>p.id===s.winner):s.winner==='players'?s.players.find(p=>!p.ai):null;
+  const mine=s.players.find(p=>p.id===me),win=!!s.winner&&(s.mode==='ffa'?s.winner===me:s.mode==='team'?s.winner===mine?.team:s.winner==='players');
+  const outcome=!s.winner?'DRAW':win?'VICTORY':'DEFEAT';
+  const winnerName=s.mode==='team'?(winner?.teamName||'Winning team'):s.mode==='ffa'?winner?.name:s.winner==='players'?'Your squad':'Enemy forces';
+  const columns=[['Kills','kills'],['Deaths','deaths'],...(s.teamMode==='ctf'?[['Captures','captures69'],['Returns','returns69']]:s.teamMode==='snd'?[['Plants','plants69'],['Defuses','defuses69']]:[]),...(!s.teamMode?[['Revives','revives']]:[]),['Accuracy','accuracy']];
+  const table=(ps)=>`<div class="statsScroll69"><table class="stats69"><thead><tr><th>Player</th>${columns.map(([n])=>'<th>'+n+'</th>').join('')}</tr></thead><tbody>${ps.map(p=>'<tr><td><span class="swatch69" style="background:'+palette69(p).bg+'"></span>'+esc(p.name)+(p.ai?' <small>AI</small>':'')+'</td>'+columns.map(([,k])=>'<td>'+(k==='accuracy'?((p.stats.resolved??p.stats.shots)?Math.round(100*(p.stats.hits||0)/(p.stats.resolved??p.stats.shots))+'%':'—'):p.stats[k]||0)+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
+  const score=s.score?'<div class="score69">'+['blue','red'].map(side=>`<div><small>${esc(titleFor(s.players.filter(p=>p.team===side),side))}</small><strong>${s.score[side]}</strong></div>`).join('<span>:</span>')+'</div>':'';
+  const objectivePoints=p=>s.teamMode==='ctf'?(p.stats.captures69||0)*3+(p.stats.returns69||0):s.teamMode==='snd'?(p.stats.plants69||0)+(p.stats.defuses69||0):0;
+  const eligible=s.players.filter(p=>s.mode==='ffa'?p.id===s.winner:s.winner?p.team===s.winner:true);
+  const mvp=eligible.slice().sort((a,b)=>objectivePoints(b)-objectivePoints(a)||(b.stats.kills||0)-(a.stats.kills||0)||(a.stats.deaths||0)-(b.stats.deaths||0))[0];
+  const mvpCard=mvp?'<div class="mvp69"><span>★</span><div><small>ROUND MVP</small><strong>'+esc(mvp.name)+'</strong><small>'+(mvp.stats.kills||0)+' kills · '+(mvp.stats.deaths||0)+' deaths'+(s.teamMode==='ctf'?' · '+(mvp.stats.captures69||0)+' captures':s.teamMode==='snd'?' · '+(mvp.stats.plants69||0)+' plants · '+(mvp.stats.defuses69||0)+' defuses':'')+'</small></div></div>':'';
+  const resultTeams=s.mode==='team'?['blue','red'].sort((a,b)=>Number(b===s.winner)-Number(a===s.winner)).map(side=>{const ps=s.players.filter(p=>p.team===side);return header(titleFor(ps,side),ps.find(p=>p.captain)||ps[0],side===s.winner?'WINNER':'')+table(ps)}).join(''):table(s.players.slice().sort((a,b)=>Number(b.id===s.winner)-Number(a.id===s.winner)));
+  const winnerPalette=winner||{color:s.winner?'#a84242':'#525b53'};
+  const modeTitle=briefingNames69[s.teamMode]||briefingNames69[s.mode]||'Match';
+  result=`<div class="resultHead69" style="${style(winnerPalette)}"><small>${esc(modeTitle)} · ROUND ${s.round} · ${esc(s.name||'Battlefield')}</small><h2>${outcome}</h2><strong>${s.winner?esc(winnerName||'Winner')+' WINS':'No winner'}</strong>${score}<small>${Math.floor(s.time/60)}:${String(Math.floor(s.time%60)).padStart(2,'0')}${r.complete?' · MATCH COMPLETE':''}</small></div>${mvpCard}<div class="resultTables69">${resultTeams}</div>`;
+ }
+ const wasOpen=el.querySelector('.nextBrief69')?.open;el.innerHTML=result+(briefing?(result?'<details class="nextBrief69"><summary>Next '+(competitive?'round':'mission')+' briefing</summary>'+briefing+'</details>':briefing):'');if(wasOpen&&el.querySelector('.nextBrief69'))el.querySelector('.nextBrief69').open=true;
+}
+
 function syncUI(r){if(!r)return;interAccess64(r);updateSelfFeedback65(r.combatFeedback65);updateBattle62(r.phase==='playing'?r.view:null);onlinePrep(r);if(online){const frozen=!!r.onlinePaused;const net=$('network46');hide('network46',false);const ms=ws?.latency;net.textContent=ws?.errors?'Reconnecting…':ws?.stalled?'Syncing…':Number.isFinite(ms)?Math.round(ms)+' ms'+(frameBudget.fps?' · '+frameBudget.fps+' fps':''):'Connecting…';if(networkDetails&&ws?.diagnostics){
  const d=ws.diagnostics;
  net.textContent+=' · '+(d.received/Math.max(1,performance.now()-d.started)).toFixed(1)+' kchar/s · '+d.resyncs+' syncs · '+d.reconnections+' rejoins · '+Math.round(d.maxGap||0)+' ms peak gap'+(d.lastDrop?' · '+d.lastDrop:'')+(d.delayedChecks?' · '+d.delayedChecks+' late checks':'');
@@ -642,7 +709,7 @@ $('continue').classList.toggle('ready40',guestReady54);
 if(guestReady54)$('continue').setAttribute('aria-pressed',String(!r.ready?.[me]));else $('continue').removeAttribute('aria-pressed');
 const blocked55=r.phase==='intermission'&&canStartRound&&(r.players||[]).some(p=>!p.ai&&p.connected!==false&&r.ready?.[p.id]);
 $('continue').disabled=blocked55|| (r.phase==='build'?(!r.buildExpanded||r.buildRemaining!==0||(online&&r.host!==me)):online&&(r.onlinePaused||r.phase==='ended'));
-hide('interChatBox',!online);roundUI(r);$('intermission').classList.toggle('build38',r.phase==='build');window.interRender38?.();layoutInter43(r);prep57(r);}lastPhase=r.phase}
+hide('interChatBox',!online);roundUI(r);$('intermission').classList.toggle('build38',r.phase==='build');window.interRender38?.();layoutInter43(r);prep57(r);if(r.briefing69&&canStartRound&&r.phase==='intermission'&&mode!=='campaign')$('continue').textContent=r.matchSummary69?'Next '+(mode==='survival'?'Wave':'Round'):'Start '+(['team','ffa'].includes(mode)?'Match':'Mission');}matchScreen69(r);lastPhase=r.phase}
  let drawnBuild=null,buildMode='place',selectedBuild=null;
  function drawBuild(m,expanded,remaining){if(!m||drawnBuild===m)return;drawnBuild=m;let el=$('buildCanvas'),cell=Math.max(12,Math.min(24,Math.floor(560/m.width)));el.width=m.width*cell;el.height=m.height*cell;el.style.width=el.width+'px';el.style.height=el.height+'px';let ctx=el.getContext('2d');ctx.setTransform(cell,0,0,cell,0,0);floor(ctx,m.width,m.height);for(let o of m.obstacles)terrain(ctx,o,0);ctx.fillStyle='#5288ba';for(let p of m.playerSpawnSlots)ctx.fillRect(p.x+.15,p.y+.15,.7,.7);ctx.strokeStyle='#594b3c55';ctx.lineWidth=.035;for(let i=0;i<=m.width;i++){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,m.height);ctx.stroke()}for(let i=0;i<=m.height;i++){ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(m.width,i);ctx.stroke()}let sel=m.obstacles.find(o=>o.id===selectedBuild);if(sel&&buildMode==='move'){let origin=(online?latest:local).buildOrigins[sel.id];if(origin){ctx.fillStyle='#4a956233';for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++)if(Math.abs(dx)+Math.abs(dy)<=2&&origin.x+dx>=0&&origin.y+dy>=0&&origin.x+dx<m.width&&origin.y+dy<m.height)ctx.fillRect(origin.x+dx,origin.y+dy,1,1);}ctx.strokeStyle='#267f54';ctx.lineWidth=.12;ctx.strokeRect(sel.x+.06,sel.y+.06,sel.width-.12,sel.height-.12);}$('buildHint').textContent=!expanded?`${m.width} × ${m.height} · choose expansion edges above.`:buildMode==='move'?`${m.width} × ${m.height} · ${sel?'Tap a new top-left square within two blocks of the original position.':'Tap an existing obstacle to select it.'}`:`${m.width} × ${m.height} · ${remaining} block${remaining===1?'':'s'} remaining. ${remaining?'Select a type, then tap an empty square. Blue squares are reserved spawns.':'Review the arena, undo if needed, then Submit & Continue.'}`;}
  function buildAction53(op,fields={}){
