@@ -36,7 +36,7 @@ test('large boards are valid, separated and symmetric, and both arena sizes have
    const run=S.start(levels,roster(n),cfg);S.launch(run);
    const g=run.game;
    assert.equal(g.tanks.length,n+(mode==='team'?n%2:0));
-   assert.equal(g.floorWidth,n>8?32:24);assert.equal(g.floorCount,2);
+   assert.equal(g.floorWidth,n>8?36:28);assert.equal(g.floorCount,2);
    if(n===16)assert.equal(new Set(g.tanks.map(t=>t.team)).size,mode==='team'?2:16);
    if(mode==='team')assert.equal(g.tanks.filter(t=>t.team==='red').length,g.tanks.length/2);
    for(const t of g.tanks){
